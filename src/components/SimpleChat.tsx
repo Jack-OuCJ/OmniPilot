@@ -6,7 +6,7 @@
 'use client'
 
 import { useState, useRef, useEffect } from 'react'
-import { Send, Loader2, Bot, User, ExternalLink, Copy, CheckCircle } from 'lucide-react'
+import { Send, Loader2, Bot, User, ExternalLink } from 'lucide-react'
 import { parseIntent } from '../lib/llm'
 import IntentConfirmation from './IntentConfirmation'
 import { Intent } from '../types/intent'
@@ -39,7 +39,6 @@ export default function SimpleChat() {
   const [pendingIntent, setPendingIntent] = useState<Intent | null>(null)
   const [executionStatus, setExecutionStatus] = useState<'idle' | 'waiting-wallet' | 'success' | 'error'>('idle')
   const [executionError, setExecutionError] = useState<string | undefined>()
-  const [copied, setCopied] = useState(false)
   const messagesEndRef = useRef<HTMLDivElement>(null)
 
   // Get current chain as Chain type
@@ -51,19 +50,6 @@ export default function SimpleChat() {
   }
 
   const currentChain = getCurrentChain()
-
-  // Copy address to clipboard
-  const handleCopyAddress = async () => {
-    if (address) {
-      try {
-        await navigator.clipboard.writeText(address)
-        setCopied(true)
-        setTimeout(() => setCopied(false), 2000)
-      } catch (error) {
-        console.error('Copy failed:', error)
-      }
-    }
-  }
 
   // Auto scroll to bottom
   useEffect(() => {
@@ -208,44 +194,6 @@ export default function SimpleChat() {
   return (
     <>
       <div className="flex-1 flex flex-col h-full bg-white overflow-hidden">
-        {/* Wallet connection status bar */}
-        <div className="bg-white border-b border-gray-200 px-4 py-3 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            {isConnected && address ? (
-              <>
-                <div className="flex items-center gap-2 px-3 py-1.5 bg-green-50 border border-green-200 rounded-lg">
-                  <CheckCircle className="w-4 h-4 text-green-600" />
-                  <span className="text-sm font-medium text-green-900">Connected</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-sm font-mono text-gray-700">
-                    {address.slice(0, 6)}...{address.slice(-4)}
-                  </span>
-                  <button
-                    onClick={handleCopyAddress}
-                    className="p-1 hover:bg-gray-100 rounded transition-colors"
-                    title="Copy address"
-                  >
-                    {copied ? (
-                      <CheckCircle className="w-4 h-4 text-green-600" />
-                    ) : (
-                      <Copy className="w-4 h-4 text-gray-500" />
-                    )}
-                  </button>
-                </div>
-                {currentChain && (
-                  <div className="text-xs text-gray-500">
-                    Network: {CHAIN_CONFIGS[currentChain].chainName}
-                  </div>
-                )}
-                <ConnectButton showBalance={false} chainStatus="icon" accountStatus="avatar" />
-              </>
-            ) : (
-              <ConnectButton />
-            )}
-          </div>
-        </div>
-
         {/* Chat messages area */}
         <div className="overflow-y-auto p-4 space-y-4 bg-gray-50 flex-1">
           {/* Welcome message */}

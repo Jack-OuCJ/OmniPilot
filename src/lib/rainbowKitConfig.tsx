@@ -59,9 +59,11 @@ export const bsc = defineChain({
 /**
  * RainbowKit configuration with ZetaChain and BSC
  */
-export const config = getDefaultConfig({
+const config = getDefaultConfig({
   appName: 'OmniPilot',
   projectId: process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID || 'YOUR_PROJECT_ID',
   chains: [zetachain, bsc],
   ssr: true,
 })
+
+export default config
