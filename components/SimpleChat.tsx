@@ -1,19 +1,21 @@
 /**
- * SimpleDemo - 精简的对话前端组件
- * 仅支持 ZETA Transfer 和 ZetaChain 跨链到 BSC
+ * OmniPilot - Chat Component with RainbowKit
+ * Supports ZETA Transfer and ZetaChain to BSC cross-chain
  */
 
 'use client'
 
 import { useState, useRef, useEffect } from 'react'
-import { Send, Loader2, Bot, User, ExternalLink, Wallet, Copy, CheckCircle } from 'lucide-react'
+import { Send, Loader2, Bot, User, ExternalLink, Copy, CheckCircle } from 'lucide-react'
 import { parseIntent } from '../lib/llm'
 import IntentConfirmation from './IntentConfirmation'
 import { Intent } from '../types/intent'
 import { executeIntent } from '../lib/blockchain'
-import { useWeb3 } from '../hooks/useWeb3'
-import { CHAIN_CONFIGS, switchToChain } from '../lib/chains'
+import { useAccount, useWalletClient, useSwitchChain } from 'wagmi'
+import { ConnectButton } from '@rainbow-me/rainbowkit'
+import { CHAIN_CONFIGS } from '../lib/chains'
 import { Chain } from '../types/intent'
+import { zetachain, bsc } from '../lib/rainbowKitConfig'
 
 interface Message {
   id: string
@@ -26,7 +28,10 @@ interface Message {
 }
 
 export default function SimpleChat() {
-  const { provider, isConnected, account, connect } = useWeb3()
+  const { address, isConnected, chain } = useAccount()
+  const { data: walletClient } = useWalletClient()
+  const { switchChain } = useSwitchChain()
+  
   const [messages, setMessages] = useState<Message[]>([])
   const [input, setInput] = useState('')
   const [isLoading, setIsLoading] = useState(false)
@@ -34,73 +39,33 @@ export default function SimpleChat() {
   const [pendingIntent, setPendingIntent] = useState<Intent | null>(null)
   const [executionStatus, setExecutionStatus] = useState<'idle' | 'waiting-wallet' | 'success' | 'error'>('idle')
   const [executionError, setExecutionError] = useState<string | undefined>()
-  const [currentChain, setCurrentChain] = useState<Chain | null>(null)
   const [copied, setCopied] = useState(false)
   const messagesEndRef = useRef<HTMLDivElement>(null)
 
-  // 连接钱包并强制切换到 ZetaChain
-  const handleConnect = async () => {
-    try {
-      await connect()
-      // 强制切换到 ZetaChain Mainnet
-      await switchToChain('zetachain')
-      // 等待网络切换完成
-      await new Promise(resolve => setTimeout(resolve, 1000))
-      // 刷新页面以更新 provider
-      window.location.reload()
-    } catch (error: any) {
-      console.error('连接钱包失败:', error)
-      addMessage({
-        role: 'assistant',
-        content: `❌ 连接钱包失败: ${error.message || '未知错误'}`,
-        error: error.message || 'Unknown error',
-      })
-    }
+  // Get current chain as Chain type
+  const getCurrentChain = (): Chain | null => {
+    if (!chain) return null
+    if (chain.id === zetachain.id) return 'zetachain'
+    if (chain.id === bsc.id) return 'bsc'
+    return null
   }
 
-  // 复制地址到剪贴板
+  const currentChain = getCurrentChain()
+
+  // Copy address to clipboard
   const handleCopyAddress = async () => {
-    if (account) {
+    if (address) {
       try {
-        await navigator.clipboard.writeText(account)
+        await navigator.clipboard.writeText(address)
         setCopied(true)
         setTimeout(() => setCopied(false), 2000)
       } catch (error) {
-        console.error('复制失败:', error)
+        console.error('Copy failed:', error)
       }
     }
   }
 
-  // 获取当前网络
-  useEffect(() => {
-    if (!provider || !isConnected) {
-      setCurrentChain(null)
-      return
-    }
-
-    const updateCurrentChain = async () => {
-      try {
-        const network = await provider.getNetwork()
-        const chainId = network.chainId.toString()
-        const chain = Object.keys(CHAIN_CONFIGS).find((key) => {
-          const config = CHAIN_CONFIGS[key as Chain]
-          const configChainId = config.chainId.replace('0x', '')
-          const currentChainIdHex = BigInt(chainId).toString(16)
-          return config.chainId === `0x${currentChainIdHex}` || 
-                 config.chainId === chainId ||
-                 (configChainId && BigInt(`0x${configChainId}`) === BigInt(chainId))
-        }) as Chain | undefined
-        setCurrentChain(chain || null)
-      } catch (error) {
-        console.error('获取当前网络失败:', error)
-        setCurrentChain(null)
-      }
-    }
-
-    updateCurrentChain()
-  }, [provider, isConnected])
-
-  // 自动滚动到底部
+  // Auto scroll to bottom
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [messages.length])
@@ -122,31 +87,31 @@ export default function SimpleChat() {
     setInput('')
     setIsLoading(true)
 
-    // 添加用户消息
+    // Add user message
     addMessage({
       role: 'user',
       content: userInput,
     })
 
-    // 检查钱包连接
-    if (!isConnected || !provider) {
+    // Check wallet connection
+    if (!isConnected || !walletClient) {
       addMessage({
         role: 'assistant',
-        content: '❌ 请先连接 MetaMask 钱包',
+        content: '❌ Please connect your wallet first',
         error: 'Wallet not connected',
       })
       setIsLoading(false)
       return
     }
 
-    // 调用 LLM 解析意图
+    // Parse intent using LLM
     try {
       const intent = await parseIntent(userInput, currentChain || undefined)
       
-      // 添加助手消息
+      // Add assistant message
       addMessage({
         role: 'assistant',
-        content: `已识别意图: ${intent.action}。请确认操作详情。`,
+        content: `Intent identified: ${intent.action}. Please confirm the operation.`,
         intent,
       })
       
@@ -155,10 +120,10 @@ export default function SimpleChat() {
       setExecutionError(undefined)
       setIsExecuting(false)
     } catch (error: any) {
-      console.error('解析意图失败:', error)
+      console.error('Intent parsing failed:', error)
       addMessage({
         role: 'assistant',
-        content: `❌ ${error.message || '解析意图失败'}`,
+        content: `❌ ${error.message || 'Intent parsing failed'}`,
         error: error.message || 'Unknown error',
       })
     } finally {
@@ -167,10 +132,10 @@ export default function SimpleChat() {
   }
 
   const handleConfirmIntent = async (intent: Intent) => {
-    if (!provider) {
+    if (!walletClient) {
       addMessage({
         role: 'assistant',
-        content: '❌ 钱包未连接',
+        content: '❌ Wallet not connected',
         error: 'Wallet not connected',
       })
       setPendingIntent(null)
@@ -184,16 +149,15 @@ export default function SimpleChat() {
     
     addMessage({
       role: 'assistant',
-      content: '✅ 已确认，正在执行...',
+      content: '✅ Confirmed, executing...',
     })
     
     try {
-      const signer = await provider.getSigner()
-      const txHash = await executeIntent(intent, provider, signer)
+      const txHash = await executeIntent(intent, walletClient, switchChain)
       
       setExecutionStatus('success')
       
-      // 获取目标链浏览器链接
+      // Get target chain explorer URL
       const targetChain = intent.toChain || intent.fromChain
       const explorerUrl = targetChain 
         ? `${CHAIN_CONFIGS[targetChain].blockExplorerUrls[0]}/tx/${txHash}`
@@ -201,8 +165,8 @@ export default function SimpleChat() {
       
       const isCrossChain = intent.action === 'cross_chain_transfer'
       const successContent = isCrossChain
-        ? `✅ 跨链转账成功！\n\n第一步（源链锁定）已完成。\n第二步（目标链铸造）将由 ZetaChain 验证器自动执行，通常需要几分钟。\n\n交易哈希: ${txHash.slice(0, 10)}...${txHash.slice(-8)}`
-        : `✅ 转账成功！\n\n交易哈希: ${txHash.slice(0, 10)}...${txHash.slice(-8)}`
+        ? `✅ Cross-chain transfer successful!\n\nStep 1 (source chain lock) completed.\nStep 2 (target chain mint) will be automatically executed by ZetaChain validators, usually takes a few minutes.\n\nTx Hash: ${txHash.slice(0, 10)}...${txHash.slice(-8)}`
+        : `✅ Transfer successful!\n\nTx Hash: ${txHash.slice(0, 10)}...${txHash.slice(-8)}`
       
       addMessage({
         role: 'assistant',
@@ -210,19 +174,19 @@ export default function SimpleChat() {
         txHash,
       })
       
-      // 3秒后关闭弹窗
+      // Close modal after 3 seconds
       setTimeout(() => {
         setIsExecuting(false)
         setPendingIntent(null)
       }, 3000)
     } catch (error: any) {
-      console.error('执行链上操作失败:', error)
+      console.error('On-chain operation failed:', error)
       setExecutionStatus('error')
       setExecutionError(error.message)
       
       addMessage({
         role: 'assistant',
-        content: `❌ 操作失败: ${error.message || '未知错误'}`,
+        content: `❌ Operation failed: ${error.message || 'Unknown error'}`,
         error: error.message || 'Unknown error',
       })
     } finally {
@@ -237,31 +201,30 @@ export default function SimpleChat() {
     setIsExecuting(false)
     addMessage({
       role: 'assistant',
-      content: '❌ 操作已取消',
+      content: '❌ Operation cancelled',
     })
   }
 
   return (
     <>
       <div className="flex-1 flex flex-col h-full bg-white overflow-hidden">
-        {/* 钱包连接状态栏 */}
+        {/* Wallet connection status bar */}
         <div className="bg-white border-b border-gray-200 px-4 py-3 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            {isConnected && account ? (
+            {isConnected && address ? (
               <>
                 <div className="flex items-center gap-2 px-3 py-1.5 bg-green-50 border border-green-200 rounded-lg">
                   <CheckCircle className="w-4 h-4 text-green-600" />
-                  <span className="text-sm font-medium text-green-900">已连接</span>
+                  <span className="text-sm font-medium text-green-900">Connected</span>
                 </div>
                 <div className="flex items-center gap-2">
-                  <Wallet className="w-4 h-4 text-gray-500" />
                   <span className="text-sm font-mono text-gray-700">
-                    {account.slice(0, 6)}...{account.slice(-4)}
+                    {address.slice(0, 6)}...{address.slice(-4)}
                   </span>
                   <button
                     onClick={handleCopyAddress}
                     className="p-1 hover:bg-gray-100 rounded transition-colors"
-                    title="复制地址"
+                    title="Copy address"
                   >
                     {copied ? (
                       <CheckCircle className="w-4 h-4 text-green-600" />
@@ -272,25 +235,20 @@ export default function SimpleChat() {
                 </div>
                 {currentChain && (
                   <div className="text-xs text-gray-500">
-                    网络: {CHAIN_CONFIGS[currentChain].chainName}
+                    Network: {CHAIN_CONFIGS[currentChain].chainName}
                   </div>
                 )}
+                <ConnectButton showBalance={false} chainStatus="icon" accountStatus="avatar" />
               </>
             ) : (
-              <button
-                onClick={handleConnect}
-                className="flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-medium transition-colors"
-              >
-                <Wallet className="w-4 h-4" />
-                连接 MetaMask
-              </button>
+              <ConnectButton />
             )}
           </div>
         </div>
 
-        {/* 聊天消息区域 */}
+        {/* Chat messages area */}
         <div className="overflow-y-auto p-4 space-y-4 bg-gray-50 flex-1">
-          {/* 欢迎消息 */}
+          {/* Welcome message */}
           {messages.length === 0 && (
             <div className="flex items-start gap-2.5">
               <div className="flex-shrink-0 w-10 h-10 rounded-full bg-blue-100 flex items-center justify-center">
@@ -299,20 +257,20 @@ export default function SimpleChat() {
               <div className="flex-1">
                 <div className="bg-white border border-gray-200 rounded-lg px-4 py-3">
                   <p className="text-gray-800">
-                    您好！我是 SimpleDemo AI 助手。
+                    Hello! I'm OmniPilot AI Assistant.
                     <br />
-                    我可以帮您：
+                    I can help you:
                     <br />
-                    • 在 ZetaChain 上转账 ZETA
+                    • Transfer ZETA on ZetaChain
                     <br />
-                    • 从 ZetaChain 跨链转账 ZETA 到 BSC
+                    • Cross-chain transfer ZETA from ZetaChain to BSC
                   </p>
                 </div>
               </div>
             </div>
           )}
 
-          {/* 消息列表 */}
+          {/* Message list */}
           {messages.map((message) => (
             <div
               key={message.id}
@@ -348,7 +306,7 @@ export default function SimpleChat() {
                         rel="noopener noreferrer"
                         className="text-xs underline flex items-center gap-1 text-blue-600"
                       >
-                        查看交易
+                        View Transaction
                         <ExternalLink className="w-3 h-3" />
                       </a>
                     </div>
@@ -358,7 +316,7 @@ export default function SimpleChat() {
             </div>
           ))}
 
-          {/* 加载状态 */}
+          {/* Loading state */}
           {isLoading && (
             <div className="flex items-start gap-2.5">
               <div className="flex-shrink-0 w-10 h-10 rounded-full bg-blue-100 flex items-center justify-center">
@@ -373,17 +331,12 @@ export default function SimpleChat() {
           <div ref={messagesEndRef} />
         </div>
 
-        {/* 输入区域 */}
+        {/* Input area */}
         <div className="p-3 bg-gray-50 border-t border-gray-200">
           {!isConnected ? (
             <div className="text-center py-2">
-              <p className="text-sm text-gray-500 mb-2">请先连接钱包</p>
-              <button
-                onClick={handleConnect}
-                className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-medium transition-colors"
-              >
-                连接 MetaMask
-              </button>
+              <p className="text-sm text-gray-500 mb-2">Please connect your wallet first</p>
+              <ConnectButton />
             </div>
           ) : (
             <div className="flex items-end gap-2">
@@ -396,7 +349,7 @@ export default function SimpleChat() {
                     handleSend()
                   }
                 }}
-                placeholder="输入您的请求，例如：转 0.1 ZETA 到 0x..."
+                placeholder="Enter your request, e.g.: Transfer 0.1 ZETA to 0x..."
                 disabled={isLoading || isExecuting}
                 rows={1}
                 className="flex-1 resize-none outline-none text-gray-800 placeholder-gray-400 text-sm bg-white border border-gray-300 rounded-lg px-4 py-2 disabled:opacity-60"
@@ -417,11 +370,11 @@ export default function SimpleChat() {
         </div>
       </div>
 
-      {/* 意图确认弹窗 */}
+      {/* Intent confirmation modal */}
       {pendingIntent && (
         <div className="fixed inset-0 bg-black/80 flex items-center justify-center z-50">
           <div className="bg-white rounded-2xl p-6 max-w-2xl w-full mx-4 border-2 border-gray-200 shadow-2xl">
-            <h3 className="text-xl font-semibold text-gray-900 mb-4">确认操作</h3>
+            <h3 className="text-xl font-semibold text-gray-900 mb-4">Confirm Operation</h3>
             <IntentConfirmation
               intent={pendingIntent}
               onConfirm={handleConfirmIntent}
@@ -436,4 +389,3 @@ export default function SimpleChat() {
     </>
   )
 }
-

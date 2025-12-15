@@ -1,173 +1,169 @@
 /**
- * SimpleDemo - ZetaChain 跨链操作
- * 仅支持 ZetaChain -> BSC 的 ZETA 跨链转账
+ * OmniPilot - ZetaChain Cross-chain Operations with wagmi
+ * Supports ZetaChain -> BSC ZETA cross-chain transfer
  */
 
-import { ethers } from 'ethers'
-import { Intent, Chain } from '../types/intent'
-import { switchToChain } from './chains'
+import { Intent } from '../types/intent'
+import type { WalletClient } from 'viem'
+import { parseEther, isAddress, getContract, createPublicClient, http } from 'viem'
+import { zetachain } from './rainbowKitConfig'
 
 /**
- * 获取 ZetaChain Gateway 合约地址
- * 从环境变量读取（客户端使用 NEXT_PUBLIC_ 前缀）
+ * Get ZetaChain Gateway contract address
+ * Read from environment variable (client-side uses NEXT_PUBLIC_ prefix)
  */
-function getZetaChainGateway(): string {
-  // 客户端代码，使用 NEXT_PUBLIC_ 前缀的环境变量
-  // Gateway 地址不是敏感信息，可以公开
-  return process.env.NEXT_PUBLIC_ZETACHAIN_GATEWAY || '0xF0a3F93Ed1B126142E61423F9546bf1323Ff82DF'
+function getZetaChainGateway(): `0x${string}` {
+  // Client-side code, using NEXT_PUBLIC_ prefix environment variable
+  // Gateway address is not sensitive information, can be public
+  return (process.env.NEXT_PUBLIC_ZETACHAIN_GATEWAY || '0xF0a3F93Ed1B126142E61423F9546bf1323Ff82DF') as `0x${string}`
 }
 
 /**
- * GatewayZEVM 合约 ABI
+ * GatewayZEVM contract ABI
  */
 const GATEWAY_ABI = [
-  'function sendZeta(uint256 destinationChainId, bytes calldata destinationAddress, uint256 destinationGasLimit) external payable',
-  'function availableChainIds(uint256) external view returns (bool)',
-]
+  {
+    inputs: [
+      { name: 'destinationChainId', type: 'uint256' },
+      { name: 'destinationAddress', type: 'bytes' },
+      { name: 'destinationGasLimit', type: 'uint256' }
+    ],
+    name: 'sendZeta',
+    outputs: [],
+    stateMutability: 'payable',
+    type: 'function',
+  },
+  {
+    inputs: [{ name: '', type: 'uint256' }],
+    name: 'availableChainIds',
+    outputs: [{ name: '', type: 'bool' }],
+    stateMutability: 'view',
+    type: 'function',
+  },
+] as const
 
 /**
- * BSC 链 ID
+ * BSC chain ID
  */
-const BSC_CHAIN_ID = 56
+const BSC_CHAIN_ID = 56n
 
 /**
- * 最小跨链金额（BSC 网络费用约 0.22 ZETA）
+ * Minimum cross-chain amount (BSC network fee about 0.22 ZETA)
  */
-const MIN_CROSS_CHAIN_AMOUNT = ethers.parseEther('0.23')
+const MIN_CROSS_CHAIN_AMOUNT = parseEther('0.23')
 
 /**
- * 使用 ZetaChain 执行跨链转账（ZetaChain -> BSC）
+ * Execute cross-chain transfer using ZetaChain (ZetaChain -> BSC)
  */
 export async function zetaChainCrossChainTransfer(
   intent: Intent,
-  provider: ethers.BrowserProvider,
-  signer: ethers.JsonRpcSigner
+  walletClient: WalletClient,
+  switchChain?: any
 ): Promise<string> {
-  console.log('🔍 ZetaChain 跨链转账:', intent)
+  console.log('🔍 ZetaChain cross-chain transfer:', intent)
 
-  // 验证参数
+  // Validate parameters
   if (intent.fromChain !== 'zetachain' || intent.toChain !== 'bsc') {
-    throw new Error('仅支持从 ZetaChain 跨链到 BSC')
+    throw new Error('Only supports cross-chain from ZetaChain to BSC')
   }
 
   if (!intent.amount) {
-    throw new Error('缺少转账金额')
+    throw new Error('Missing transfer amount')
   }
 
-  // 确保连接到 ZetaChain
-  await switchToChain('zetachain')
+  // Ensure connected to ZetaChain
+  if (walletClient.chain?.id !== zetachain.id && switchChain) {
+    await switchChain({ chainId: zetachain.id })
+    // Wait for chain switch
+    await new Promise(resolve => setTimeout(resolve, 1000))
+  }
+
+  // Get user address and recipient address
+  const userAddress = walletClient.account?.address
+  if (!userAddress) {
+    throw new Error('Wallet account not found')
+  }
   
-  // 重新获取 provider 和 signer（切换网络后）
-  if (typeof window === 'undefined' || !window.ethereum) {
-    throw new Error('MetaMask 未安装')
-  }
-  const newProvider = new ethers.BrowserProvider(window.ethereum)
-  const newSigner = await newProvider.getSigner()
-
-  // 获取用户地址和接收地址
-  const userAddress = await newSigner.getAddress()
   const recipientAddress = intent.recipient || userAddress
 
-  // 验证接收地址格式
-  if (!ethers.isAddress(recipientAddress)) {
-    throw new Error(`接收地址格式不正确: ${recipientAddress}`)
+  // Validate recipient address format
+  if (!isAddress(recipientAddress)) {
+    throw new Error(`Invalid recipient address format: ${recipientAddress}`)
   }
 
-  // 转换金额
-  const amount = ethers.parseEther(intent.amount)
+  // Convert amount
+  const amount = parseEther(intent.amount)
 
-  // 检查最小金额
+  // Check minimum amount
   if (amount < MIN_CROSS_CHAIN_AMOUNT) {
     throw new Error(
-      `跨链金额太小，最小要求: 0.23 ZETA（BSC 网络费用约 0.22 ZETA）`
+      `Cross-chain amount too small, minimum required: 0.23 ZETA (BSC network fee about 0.22 ZETA)`
     )
   }
 
-  // 检查余额
-  const balance = await newProvider.getBalance(userAddress)
-  const gasEstimate = BigInt(200000) // 预估 gas limit
-  const gasPrice = (await newProvider.getFeeData()).gasPrice || BigInt(10000100000)
-  const gasFee = gasEstimate * gasPrice
+  // Create public client for read operations
+  const publicClient = createPublicClient({
+    chain: zetachain,
+    transport: http(),
+  })
+
+  // Check balance
+  const balance = await publicClient.getBalance({ address: userAddress })
+  const gasEstimate = BigInt(200000) // Estimated gas limit
+  const feeData = await publicClient.estimateFeesPerGas()
+  const gasFee = gasEstimate * (feeData.gasPrice || BigInt(10000100000))
   const requiredAmount = amount + gasFee
 
   if (balance < requiredAmount) {
     throw new Error(
-      `余额不足。需要: ${ethers.formatEther(requiredAmount)} ZETA，当前: ${ethers.formatEther(balance)} ZETA`
+      `Insufficient balance. Required: ${(Number(requiredAmount) / 1e18).toFixed(6)} ZETA, Current: ${(Number(balance) / 1e18).toFixed(6)} ZETA`
     )
   }
 
-  // 获取 Gateway 合约地址
+  // Get Gateway contract address
   const gatewayAddress = getZetaChainGateway()
-  console.log('使用 ZetaChain Gateway 地址:', gatewayAddress)
+  console.log('Using ZetaChain Gateway address:', gatewayAddress)
 
-  // 创建合约实例
-  const gatewayContract = new ethers.Contract(
-    gatewayAddress,
-    GATEWAY_ABI,
-    newSigner
-  )
+  // Create contract instance for reading
+  const gatewayContract = getContract({
+    address: gatewayAddress,
+    abi: GATEWAY_ABI,
+    client: publicClient,
+  })
 
-  // 检查目标链是否在白名单中
-  const isChainAvailable = await gatewayContract.availableChainIds(BSC_CHAIN_ID)
+  // Check if target chain is in whitelist
+  const isChainAvailable = await gatewayContract.read.availableChainIds([BSC_CHAIN_ID])
   if (!isChainAvailable) {
-    throw new Error('BSC 链未在 ZetaChain Gateway 白名单中')
+    throw new Error('BSC chain not in ZetaChain Gateway whitelist')
   }
 
-  // 编码接收地址为 bytes（20 字节）
-  const addressBytes = ethers.getBytes(recipientAddress)
-  const receiverBytes = ethers.hexlify(addressBytes).toLowerCase()
+  // Encode recipient address as bytes (20 bytes)
+  const receiverBytes = recipientAddress.toLowerCase() as `0x${string}`
 
-  // 调用 sendZeta
-  const destinationGasLimit = 90000 // 目标链 gas limit
-  const txGasLimit = 200000
+  // Call sendZeta
+  const destinationGasLimit = 90000n // Target chain gas limit
+  const txGasLimit = 200000n
 
-  console.log('调用 sendZeta，参数:', {
-    destinationChainId: BSC_CHAIN_ID,
+  console.log('Calling sendZeta with params:', {
+    destinationChainId: BSC_CHAIN_ID.toString(),
     destinationAddress: receiverBytes,
-    destinationGasLimit,
+    destinationGasLimit: destinationGasLimit.toString(),
     amount: intent.amount,
   })
 
-  const tx = await gatewayContract.sendZeta(
-    BSC_CHAIN_ID,
-    receiverBytes,
-    destinationGasLimit,
-    {
-      value: amount,
-      gasLimit: txGasLimit,
-    }
-  )
+  const txHash = await walletClient.writeContract({
+    account: userAddress,
+    address: gatewayAddress,
+    abi: GATEWAY_ABI,
+    functionName: 'sendZeta',
+    args: [BSC_CHAIN_ID, receiverBytes, destinationGasLimit],
+    value: amount,
+    gas: txGasLimit,
+    chain: zetachain,
+  })
 
-  console.log('✅ 跨链转账交易已发送:', tx.hash)
+  console.log('✅ Cross-chain transfer transaction sent:', txHash)
 
-  // 等待交易确认
-  let receipt: ethers.TransactionReceipt | null = null
-  let retries = 5
-  let delay = 3000
-
-  while (retries > 0 && !receipt) {
-    try {
-      receipt = await tx.wait()
-      break
-    } catch (error: any) {
-      if (error.code === -32005 || error.message?.includes('rate limit')) {
-        console.warn(`RPC 速率限制，等待 ${delay/1000} 秒后重试...`)
-        await new Promise(resolve => setTimeout(resolve, delay))
-        delay *= 2
-        retries--
-        if (retries === 0) {
-          return tx.hash
-        }
-        continue
-      }
-      throw error
-    }
-  }
-
-  if (receipt && receipt.status === 0) {
-    throw new Error('交易执行失败')
-  }
-
-  return receipt?.hash || tx.hash
+  return txHash
 }
 
