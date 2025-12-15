@@ -1,7 +1,3 @@
-/**
- * SimpleDemo - MetaMask Provider 工具函数
- */
-
 declare global {
   interface Window {
     ethereum?: {

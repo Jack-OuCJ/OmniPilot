@@ -2,7 +2,9 @@
 .env
 .next/
 
-node_modules
+node_modules/
+notes/
+dist/
 
 
 # AI
