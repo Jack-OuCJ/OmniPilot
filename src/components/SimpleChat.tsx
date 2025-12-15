@@ -1,44 +1,36 @@
 /**
- * OmniPilot - Chat Component with RainbowKit
- * Supports ZETA Transfer and ZetaChain to BSC cross-chain
+ * OmniPilot - Chat Component (New Architecture)
+ * Uses MCP Server for intent parsing and transaction building
  */
 
 'use client'
 
 import { useState, useRef, useEffect } from 'react'
 import { Send, Loader2, Bot, User, ExternalLink } from 'lucide-react'
-import { parseIntent } from '../lib/llm'
 import IntentConfirmation from './IntentConfirmation'
-import { Intent } from '../types/intent'
-import { executeIntent } from '../lib/blockchain'
-import { useAccount, useWalletClient, useSwitchChain } from 'wagmi'
-import { ConnectButton } from '@rainbow-me/rainbowkit'
+import { useAccount } from 'wagmi'
+import { useTxExecutor, TransactionRequest } from '../hooks/useTxExecutor'
 import { CHAIN_CONFIGS } from '../lib/chains'
-import { Chain } from '../types/intent'
 import { zetachain, bsc } from '../lib/rainbowKitConfig'
+import { Chain } from '../types/intent'
 
 interface Message {
   id: string
   role: 'user' | 'assistant'
   content: string
   timestamp: Date
-  intent?: Intent
   txHash?: string
   error?: string
 }
 
 export default function SimpleChat() {
   const { address, isConnected, chain } = useAccount()
-  const { data: walletClient } = useWalletClient()
-  const { switchChain } = useSwitchChain()
+  const { executeTransaction, isExecuting } = useTxExecutor()
   
   const [messages, setMessages] = useState<Message[]>([])
   const [input, setInput] = useState('')
   const [isLoading, setIsLoading] = useState(false)
-  const [isExecuting, setIsExecuting] = useState(false)
-  const [pendingIntent, setPendingIntent] = useState<Intent | null>(null)
-  const [executionStatus, setExecutionStatus] = useState<'idle' | 'waiting-wallet' | 'success' | 'error'>('idle')
-  const [executionError, setExecutionError] = useState<string | undefined>()
+  const [pendingTx, setPendingTx] = useState<TransactionRequest | null>(null)
   const messagesEndRef = useRef<HTMLDivElement>(null)
 
   // Get current chain as Chain type
@@ -80,7 +72,7 @@ export default function SimpleChat() {
     })
 
     // Check wallet connection
-    if (!isConnected || !walletClient) {
+    if (!isConnected) {
       addMessage({
         role: 'assistant',
         content: '❌ Please connect your wallet first',
@@ -90,26 +82,36 @@ export default function SimpleChat() {
       return
     }
 
-    // Parse intent using LLM
+    // Call MCP Server via Next.js API
     try {
-      const intent = await parseIntent(userInput, currentChain || undefined)
+      const response = await fetch('/api/llm', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ userInput, currentChain }),
+      })
+
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}))
+        throw new Error(errorData.error?.message || `API request failed: ${response.status}`)
+      }
+
+      const transactionRequest: TransactionRequest = await response.json()
       
       // Add assistant message
       addMessage({
         role: 'assistant',
-        content: `Intent identified: ${intent.action}. Please confirm the operation.`,
-        intent,
+        content: `Transaction ready: ${transactionRequest.meta.description}\n\nPlease confirm the operation.`,
       })
       
-      setPendingIntent(intent)
-      setExecutionStatus('idle')
-      setExecutionError(undefined)
-      setIsExecuting(false)
+      setPendingTx(transactionRequest)
+
     } catch (error: any) {
-      console.error('Intent parsing failed:', error)
+      console.error('Failed to prepare transaction:', error)
       addMessage({
         role: 'assistant',
-        content: `❌ ${error.message || 'Intent parsing failed'}`,
+        content: `❌ ${error.message || 'Failed to prepare transaction'}`,
         error: error.message || 'Unknown error',
       })
     } finally {
@@ -117,77 +119,43 @@ export default function SimpleChat() {
     }
   }
 
-  const handleConfirmIntent = async (intent: Intent) => {
-    if (!walletClient) {
-      addMessage({
-        role: 'assistant',
-        content: '❌ Wallet not connected',
-        error: 'Wallet not connected',
-      })
-      setPendingIntent(null)
-      return
-    }
-
-    setPendingIntent(null)
-    setIsExecuting(true)
-    setExecutionStatus('idle')
-    setExecutionError(undefined)
+  const handleConfirmTx = async (tx: TransactionRequest) => {
+    setPendingTx(null)
     
     addMessage({
       role: 'assistant',
-      content: '✅ Confirmed, executing...',
+      content: '✅ Confirmed, signing transaction...',
     })
     
-    try {
-      const txHash = await executeIntent(intent, walletClient, switchChain)
-      
-      setExecutionStatus('success')
-      
-      // Get target chain explorer URL
-      const targetChain = intent.toChain || intent.fromChain
-      const explorerUrl = targetChain 
-        ? `${CHAIN_CONFIGS[targetChain].blockExplorerUrls[0]}/tx/${txHash}`
-        : `https://zetascan.com/tx/${txHash}`
-      
+    const result = await executeTransaction(tx)
+    
+    if (result.success && result.txHash) {
+      const intent = tx.meta.intent
       const isCrossChain = intent.action === 'cross_chain_transfer'
+      
       const successContent = isCrossChain
-        ? `✅ Cross-chain transfer successful!\n\nStep 1 (source chain lock) completed.\nStep 2 (target chain mint) will be automatically executed by ZetaChain validators, usually takes a few minutes.\n\nTx Hash: ${txHash.slice(0, 10)}...${txHash.slice(-8)}`
-        : `✅ Transfer successful!\n\nTx Hash: ${txHash.slice(0, 10)}...${txHash.slice(-8)}`
+        ? `✅ Cross-chain transfer successful!\n\nStep 1 (source chain lock) completed.\nStep 2 (target chain mint) will be automatically executed by ZetaChain validators, usually takes a few minutes.\n\nTx Hash: ${result.txHash.slice(0, 10)}...${result.txHash.slice(-8)}`
+        : `✅ Transfer successful!\n\nTx Hash: ${result.txHash.slice(0, 10)}...${result.txHash.slice(-8)}`
       
       addMessage({
         role: 'assistant',
         content: successContent,
-        txHash,
+        txHash: result.txHash,
       })
-      
-      // Close modal after 3 seconds
-      setTimeout(() => {
-        setIsExecuting(false)
-        setPendingIntent(null)
-      }, 3000)
-    } catch (error: any) {
-      console.error('On-chain operation failed:', error)
-      setExecutionStatus('error')
-      setExecutionError(error.message)
-      
+    } else {
       addMessage({
         role: 'assistant',
-        content: `❌ Operation failed: ${error.message || 'Unknown error'}`,
-        error: error.message || 'Unknown error',
+        content: `❌ Transaction failed: ${result.error || 'Unknown error'}`,
+        error: result.error || 'Unknown error',
       })
-    } finally {
-      setIsExecuting(false)
     }
   }
 
-  const handleCancelIntent = () => {
-    setPendingIntent(null)
-    setExecutionStatus('idle')
-    setExecutionError(undefined)
-    setIsExecuting(false)
+  const handleCancelTx = () => {
+    setPendingTx(null)
     addMessage({
       role: 'assistant',
-      content: '❌ Operation cancelled',
+      content: '❌ Transaction cancelled',
     })
   }
 
@@ -281,55 +249,46 @@ export default function SimpleChat() {
 
         {/* Input area */}
         <div className="p-3 bg-gray-50 border-t border-gray-200">
-          {!isConnected ? (
-            <div className="text-center py-2">
-              <p className="text-sm text-gray-500 mb-2">Please connect your wallet first</p>
-              <ConnectButton />
-            </div>
-          ) : (
-            <div className="flex items-end gap-2">
-              <textarea
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.shiftKey) {
-                    e.preventDefault()
-                    handleSend()
-                  }
-                }}
-                placeholder="Enter your request, e.g.: Transfer 0.1 ZETA to 0x..."
-                disabled={isLoading || isExecuting}
-                rows={1}
-                className="flex-1 resize-none outline-none text-gray-800 placeholder-gray-400 text-sm bg-white border border-gray-300 rounded-lg px-4 py-2 disabled:opacity-60"
-              />
-              <button
-                onClick={handleSend}
-                disabled={isLoading || isExecuting || !input.trim()}
-                className="w-10 h-10 bg-blue-600 hover:bg-blue-700 disabled:bg-gray-300 disabled:cursor-not-allowed text-white rounded-lg transition-all flex items-center justify-center"
-              >
-                {isLoading ? (
-                  <Loader2 className="w-5 h-5 animate-spin" />
-                ) : (
-                  <Send className="w-5 h-5" />
-                )}
-              </button>
-            </div>
-          )}
+          <div className="flex items-end gap-2">
+            <textarea
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault()
+                  handleSend()
+                }
+              }}
+              placeholder="Enter your request, e.g.: Transfer 0.1 ZETA to 0x..."
+              disabled={isLoading || isExecuting || !isConnected}
+              rows={1}
+              className="flex-1 resize-none outline-none text-gray-800 placeholder-gray-400 text-sm bg-white border border-gray-300 rounded-lg px-4 py-2 disabled:opacity-60"
+            />
+            <button
+              onClick={handleSend}
+              disabled={isLoading || isExecuting || !input.trim() || !isConnected}
+              className="w-10 h-10 bg-blue-600 hover:bg-blue-700 disabled:bg-gray-300 disabled:cursor-not-allowed text-white rounded-lg transition-all flex items-center justify-center"
+            >
+              {isLoading ? (
+                <Loader2 className="w-5 h-5 animate-spin" />
+              ) : (
+                <Send className="w-5 h-5" />
+              )}
+            </button>
+          </div>
         </div>
       </div>
 
-      {/* Intent confirmation modal */}
-      {pendingIntent && (
+      {/* Transaction confirmation modal */}
+      {pendingTx && (
         <div className="fixed inset-0 bg-black/80 flex items-center justify-center z-50">
           <div className="bg-white rounded-2xl p-6 max-w-2xl w-full mx-4 border-2 border-gray-200 shadow-2xl">
-            <h3 className="text-xl font-semibold text-gray-900 mb-4">Confirm Operation</h3>
+            <h3 className="text-xl font-semibold text-gray-900 mb-4">Confirm Transaction</h3>
             <IntentConfirmation
-              intent={pendingIntent}
-              onConfirm={handleConfirmIntent}
-              onCancel={handleCancelIntent}
+              transactionRequest={pendingTx}
+              onConfirm={handleConfirmTx}
+              onCancel={handleCancelTx}
               isExecuting={isExecuting}
-              executionStatus={executionStatus}
-              errorMessage={executionError}
             />
           </div>
         </div>

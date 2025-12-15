@@ -1,12 +1,143 @@
 /**
- * SimpleDemo - 精简的 LLM API 路由
- * 使用 Qwen3 进行意图识别
- * 注意：敏感数据（API Key）从环境变量读取，不暴露给客户端
+ * OmniPilot - API Route (MCP Host)
+ * The Host manages the LLM and orchestrates MCP tool calls
+ * 
+ * Architecture:
+ * - This is the Host (Brain): Holds Qwen LLM, manages conversation context
+ * - MCP Server is the Toolbox (Hands): Provides tools, executes computations
+ * - LLM decides when to call which tool
+ * - MCP Server responds with pure computation results
  */
 
 import { NextRequest, NextResponse } from 'next/server'
 import OpenAI from 'openai'
-import { Intent } from '../../../types/intent'
+import { Intent } from '@/types/intent'
+
+const MCP_SERVER_URL = process.env.MCP_SERVER_URL || 'http://localhost:3001'
+
+// Initialize Qwen client
+const qwenClient = new OpenAI({
+  apiKey: process.env.QWEN_API_KEY!,
+  baseURL: 'https://dashscope.aliyuncs.com/compatible-mode/v1'
+})
+
+const QWEN_MODEL = process.env.QWEN_MODEL || 'qwen-max'
+
+/**
+ * Discover available tools from MCP Server
+ */
+async function discoverMCPTools() {
+  try {
+    const response = await fetch(`${MCP_SERVER_URL}/api/tools`)
+    if (!response.ok) {
+      throw new Error('Failed to discover MCP tools')
+    }
+    const data = await response.json()
+    return data.tools
+  } catch (error) {
+    console.error('⚠️ Failed to discover MCP tools:', error)
+    return []
+  }
+}
+
+// System prompt for intent parsing
+const SYSTEM_PROMPT = `You are a professional blockchain intent parser assistant. Your task is to convert user's natural language requests into structured JSON format.
+
+Supported intent types:
+1. transfer: On-chain transfer on ZetaChain (sending ZETA on ZetaChain)
+2. cross_chain_transfer: Cross-chain transfer (from ZetaChain to BSC)
+
+Supported chains:
+- zetachain (ZetaChain, Zeta)
+- bsc (BSC, Binance Smart Chain)
+
+Important rules:
+1. If user sends ZETA to another address on ZetaChain, use action: "transfer", both fromChain and toChain are "zetachain"
+2. If user says "cross-chain to BSC", "send to BSC", "transfer from ZetaChain to BSC", use action: "cross_chain_transfer", fromChain: "zetachain", toChain: "bsc"
+3. Only supports ZETA token, no other tokens supported
+4. If user mentions other tokens or chains, return error
+
+Please analyze user's intent and return JSON in the following format:
+{
+  "action": "intent type",
+  "fromChain": "source chain (if needed)",
+  "toChain": "target chain (if needed)",
+  "fromToken": "ZETA",
+  "toToken": "ZETA",
+  "amount": "amount (if needed)",
+  "recipient": "recipient address (if needed)"
+}
+
+Return only JSON, no other text.`
+
+function buildUserPrompt(userInput: string, currentChain?: string): string {
+  let prompt = `User input: ${userInput}`
+  if (currentChain) {
+    prompt += `\nUser's current chain: ${currentChain}`
+  }
+  return prompt
+}
+
+/**
+ * Parse user intent using Qwen LLM
+ */
+async function parseIntentWithLLM(userInput: string, currentChain?: string): Promise<Intent> {
+  console.log('🧠 Parsing intent with Qwen...')
+  
+  const userPrompt = buildUserPrompt(userInput, currentChain)
+  
+  const completion = await qwenClient.chat.completions.create({
+    model: QWEN_MODEL,
+    messages: [
+      { role: 'system', content: SYSTEM_PROMPT },
+      { role: 'user', content: userPrompt },
+    ],
+    temperature: 0.3,
+  })
+
+  const content = completion.choices[0]?.message?.content
+  if (!content) {
+    throw new Error('LLM returned empty response')
+  }
+
+  console.log('✅ LLM response:', content)
+
+  // Parse JSON from response
+  const jsonMatch = content.match(/```(?:json)?\s*(\{[\s\S]*\})\s*```/) || 
+                   content.match(/(\{[\s\S]*\})/)
+  
+  let intent: Intent
+  if (jsonMatch) {
+    intent = JSON.parse(jsonMatch[1])
+  } else {
+    intent = JSON.parse(content)
+  }
+
+  return intent
+}
+
+/**
+ * Call MCP Server tool to build transaction
+ */
+async function callMCPTool(toolName: string, params: any) {
+  console.log(`🔧 Calling MCP tool: ${toolName}`)
+  console.log('Parameters:', JSON.stringify(params, null, 2))
+
+  const response = await fetch(`${MCP_SERVER_URL}/api/tools/${toolName}`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(params),
+  })
+
+  if (!response.ok) {
+    const errorData = await response.json().catch(() => ({}))
+    throw new Error(`MCP tool ${toolName} failed: ${JSON.stringify(errorData)}`)
+  }
+
+  return await response.json()
+}
 
 export async function POST(request: NextRequest) {
   try {
@@ -14,225 +145,56 @@ export async function POST(request: NextRequest) {
 
     if (!userInput) {
       return NextResponse.json(
-        { error: '用户输入不能为空' },
+        { error: { code: 1004, message: 'User input cannot be empty' } },
         { status: 400 }
       )
     }
 
-    // 从环境变量读取 API Key（服务器端，不暴露给客户端）
-    const apiKey = process.env.QWEN_API_KEY || process.env.DASHSCOPE_API_KEY
-    const model = process.env.QWEN_MODEL || 'qwen-max'
+    console.log('\n=== New Request (MCP Host) ===')
+    console.log('User input:', userInput)
+    console.log('Current chain:', currentChain)
+
+    // Step 0: Discover available MCP tools
+    console.log('\n--- Step 0: Discover MCP Tools ---')
+    const availableTools = await discoverMCPTools()
+    console.log(`✅ Discovered ${availableTools.length} tools:`, availableTools.map((t: any) => t.name))
+
+    // Step 1: LLM parses intent (Brain thinks)
+    console.log('\n--- Step 1: LLM Parse Intent ---')
+    const intent = await parseIntentWithLLM(userInput, currentChain)
+    console.log('Parsed intent:', JSON.stringify(intent, null, 2))
+
+    // Step 2: Call MCP tool to build transaction (Hands execute)
+    console.log('\n--- Step 2: Call MCP Tool ---')
+    const transactionRequest = await callMCPTool('build_transaction', { intent })
+    console.log('Transaction request:', JSON.stringify(transactionRequest, null, 2))
+
+    // Step 3: LLM could do post-processing here if needed
+    // For now, we just return the result
+    console.log('✅ Request complete')
     
-    if (!apiKey) {
-      console.error('❌ API Key 未配置')
-      return NextResponse.json(
-        { error: '未配置 API Key。请检查 .env 文件中的 QWEN_API_KEY 或 DASHSCOPE_API_KEY' },
-        { status: 500 }
-      )
-    }
-    
-    // 初始化 OpenAI 客户端（使用通义千问兼容模式）
-    const client = new OpenAI({
-      apiKey: apiKey,
-      baseURL: 'https://dashscope.aliyuncs.com/compatible-mode/v1'
-    })
+    return NextResponse.json(transactionRequest)
 
-    // 精简的系统提示词（仅支持 ZETA Transfer 和跨链到 BSC）
-    const systemPrompt = `你是一个专业的区块链意图解析助手。你的任务是将用户的自然语言请求转换为结构化的 JSON 格式。
-
-支持的意图类型：
-1. transfer: ZetaChain 链内转账（在 ZetaChain 上发送 ZETA）
-2. cross_chain_transfer: 跨链转账（从 ZetaChain 跨链到 BSC）
-
-支持的链：
-- zetachain (ZetaChain、Zeta)
-- bsc (BSC、币安智能链、Binance Smart Chain)
-
-重要规则：
-1. 如果用户在 ZetaChain 上发送 ZETA 到另一个地址，使用 action: "transfer"，fromChain 和 toChain 都是 "zetachain"
-2. 如果用户说"跨链到 BSC"、"发送到 BSC"、"从 ZetaChain 转到 BSC"，使用 action: "cross_chain_transfer"，fromChain: "zetachain"，toChain: "bsc"
-3. 仅支持 ZETA 代币，不支持其他代币
-4. 如果用户提到其他代币或链，返回错误提示
-
-请分析用户的意图，并返回以下格式的 JSON：
-{
-  "action": "意图类型",
-  "fromChain": "源链（如需要）",
-  "toChain": "目标链（如需要）",
-  "fromToken": "ZETA",
-  "toToken": "ZETA",
-  "amount": "数量（如需要）",
-  "recipient": "接收地址（如需要）"
-}
-
-只返回 JSON，不要包含其他文本。`
-
-    const userPrompt = `用户请求：${userInput}
-${currentChain ? `\n当前连接的网络：${currentChain}` : ''}
-
-请仔细分析：
-- 如果是 ZetaChain 链内转账，使用 action: "transfer"，fromChain 和 toChain 都是 "zetachain"
-- 如果是跨链到 BSC，使用 action: "cross_chain_transfer"，fromChain: "zetachain"，toChain: "bsc"
-- 仅支持 ZETA 代币
-
-请分析并返回结构化的意图 JSON。`
-
-    // 调用 Qwen API with retry logic
-    let completion
-    let lastError
-    const maxRetries = 3
-    
-    for (let attempt = 1; attempt <= maxRetries; attempt++) {
-      try {
-        console.log(`🔍 调用 Qwen API (尝试 ${attempt}/${maxRetries})`)
-        
-        completion = await client.chat.completions.create({
-          model: model,
-          messages: [
-            { role: 'system', content: systemPrompt },
-            { role: 'user', content: userPrompt },
-          ],
-          temperature: 0.3,
-        })
-        
-        console.log('✅ Qwen API 调用成功')
-        break // Success, exit retry loop
-        
-      } catch (error: any) {
-        lastError = error
-        console.error(`❌ Qwen API 调用失败 (尝试 ${attempt}/${maxRetries}):`, error.message)
-        
-        // If it's a 503, 429 or timeout, retry
-        const isRetryable = error.status === 503 || 
-                           error.status === 429 || 
-                           error.code === 'ETIMEDOUT' ||
-                           error.message?.includes('timeout')
-        
-        if (attempt < maxRetries && isRetryable) {
-          const delay = attempt * 1000 // Progressive delay
-          console.log(`⏳ 等待 ${delay}ms 后重试...`)
-          await new Promise(resolve => setTimeout(resolve, delay))
-          continue
-        }
-        
-        // For other errors or last attempt, throw
-        throw error
-      }
-    }
-    
-    if (!completion) {
-      throw lastError || new Error('API 调用失败')
-    }
-
-    if (!completion.choices?.[0]?.message?.content) {
-      throw new Error('API 返回格式异常')
-    }
-
-    const content = completion.choices[0].message.content
-    
-    // 解析 JSON
-    const jsonMatch = content.match(/```(?:json)?\s*(\{[\s\S]*\})\s*```/) || 
-                     content.match(/(\{[\s\S]*\})/)
-    
-    let intent: Intent
-    if (jsonMatch) {
-      intent = JSON.parse(jsonMatch[1])
-    } else {
-      intent = JSON.parse(content)
-    }
-
-    // 验证意图（仅支持 ZETA 和指定链）
-    if (intent.fromToken && intent.fromToken !== 'ZETA') {
-      return NextResponse.json(
-        { error: '仅支持 ZETA 代币，不支持其他代币' },
-        { status: 400 }
-      )
-    }
-
-    if (intent.fromChain && intent.fromChain !== 'zetachain') {
-      return NextResponse.json(
-        { error: '仅支持从 ZetaChain 发起操作' },
-        { status: 400 }
-      )
-    }
-
-    if (intent.toChain && intent.toChain !== 'zetachain' && intent.toChain !== 'bsc') {
-      return NextResponse.json(
-        { error: '仅支持 ZetaChain 和 BSC 链' },
-        { status: 400 }
-      )
-    }
-
-    return NextResponse.json({ intent })
   } catch (error: any) {
-    console.error('❌ LLM API 路由错误:', error)
+    console.error('❌ API Route error:', error)
     
-    if (error.response) {
-      const status = error.response.status
-      const errorData = error.response.data
-      
-      console.error('错误响应:', {
-        status,
-        data: errorData,
-        headers: error.response.headers
-      })
-      
-    // Handle OpenAI SDK errors
-    if (error.status) {
-      const status = error.status
-      
-      console.error('错误响应:', {
-        status,
-        message: error.message,
-        type: error.type,
-        code: error.code
-      })
-      
-      if (status === 401) {
-        return NextResponse.json(
-          { error: 'API Key 无效或已过期。请访问 https://dashscope.console.aliyun.com/ 检查 API Key' },
-          { status: 401 }
-        )
-      }
-      
-      if (status === 403) {
-        return NextResponse.json(
-          { error: 'API Key 没有权限或账户未开通服务。请访问 https://dashscope.console.aliyun.com/ 检查账户状态' },
-          { status: 403 }
-        )
-      }
-      
-      if (status === 503) {
-        return NextResponse.json(
-          { error: 'API 服务暂时不可用。请检查：1) API Key 是否正确 2) 账户是否有余额 3) 服务是否开通' },
-          { status: 503 }
-        )
-      }
-      
-      if (status === 429) {
-        return NextResponse.json(
-          { error: 'API 调用次数超限，请稍后重试' },
-          { status: 429 }
-        )
-      }
-      
+    // Check if MCP Server is reachable
+    if (error.code === 'ECONNREFUSED' || error.message?.includes('fetch failed')) {
       return NextResponse.json(
-        { error: `API 错误 (${status}): ${error.message}` },
-        { status: status }
+        { 
+          error: { 
+            code: 9002, 
+            message: 'Cannot connect to MCP Server. Please ensure MCP Server is running on port 3001.',
+            details: 'Run: cd mcp-server && npm run dev'
+          } 
+        },
+        { status: 503 }
       )
     }
-    
-    if (error.code === 'ETIMEDOUT' || error.message?.includes('timeout')) {
-      return NextResponse.json(
-        { error: 'API 请求超时，请检查网络连接后重试' },
-        { status: 504 }
-      )
-    }
-    
+
     return NextResponse.json(
-      { error: error.message || 'LLM API 调用失败' },
+      { error: { code: 9001, message: error.message || 'Internal server error' } },
       { status: 500 }
     )
   }
-}
 }

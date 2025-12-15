@@ -1,0 +1,11 @@
+User request: {{userInput}}
+{{#if currentChain}}
+Current connected network: {{currentChain}}
+{{/if}}
+
+Please carefully analyze:
+- If it's a ZetaChain on-chain transfer, use action: "transfer", both fromChain and toChain are "zetachain"
+- If it's cross-chain to BSC, use action: "cross_chain_transfer", fromChain: "zetachain", toChain: "bsc"
+- Only supports ZETA token
+
+Please analyze and return structured intent JSON.
