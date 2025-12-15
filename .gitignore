@@ -1,0 +1,9 @@
+# next
+.env
+.next/
+
+node_modules
+
+
+# AI
+AGENTS.md
