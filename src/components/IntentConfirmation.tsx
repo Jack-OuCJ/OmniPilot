@@ -126,23 +126,38 @@ export default function IntentConfirmation({
               Advanced Details
             </summary>
             <div className="px-3 pb-2 space-y-2 text-xs">
-              <div className="flex justify-between">
-                <span className="text-gray-500">Chain ID:</span>
-                <span className="font-mono text-gray-900">{payload.chainId}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-gray-500">To:</span>
-                <span className="font-mono text-gray-900">{payload.to.slice(0, 10)}...</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-gray-500">Value:</span>
-                <span className="font-mono text-gray-900">{(BigInt(payload.value) / BigInt(10**18)).toString()} ZETA</span>
-              </div>
-              {payload.gasLimit && (
-                <div className="flex justify-between">
-                  <span className="text-gray-500">Gas Limit:</span>
-                  <span className="font-mono text-gray-900">{payload.gasLimit}</span>
-                </div>
+              {'chainId' in payload ? (
+                <>
+                  <div className="flex justify-between">
+                    <span className="text-gray-500">Chain ID:</span>
+                    <span className="font-mono text-gray-900">{payload.chainId}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-gray-500">To:</span>
+                    <span className="font-mono text-gray-900">{payload.to.slice(0, 10)}...</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-gray-500">Value:</span>
+                    <span className="font-mono text-gray-900">{(BigInt(payload.value) / BigInt(10**18)).toString()} ZETA</span>
+                  </div>
+                  {payload.gasLimit && (
+                    <div className="flex justify-between">
+                      <span className="text-gray-500">Gas Limit:</span>
+                      <span className="font-mono text-gray-900">{payload.gasLimit}</span>
+                    </div>
+                  )}
+                </>
+              ) : (
+                <>
+                  <div className="flex justify-between">
+                    <span className="text-gray-500">Cluster:</span>
+                    <span className="font-mono text-gray-900">{payload.cluster}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-gray-500">Instructions:</span>
+                    <span className="font-mono text-gray-900">{payload.instructions.length}</span>
+                  </div>
+                </>
               )}
             </div>
           </details>

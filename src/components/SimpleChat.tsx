@@ -1,6 +1,7 @@
 /**
  * OmniPilot - Chat Component (New Architecture)
  * Uses MCP Server for intent parsing and transaction building
+ * Supports both EVM and Solana chains
  */
 
 'use client'
@@ -8,10 +9,10 @@
 import { useState, useRef, useEffect } from 'react'
 import { Send, Loader2, Bot, User, ExternalLink } from 'lucide-react'
 import IntentConfirmation from './IntentConfirmation'
-import { useAccount } from 'wagmi'
+import { useUnifiedWallet } from '@/hooks/useUnifiedWallet'
 import { useTxExecutor, TransactionRequest } from '../hooks/useTxExecutor'
 import { CHAIN_CONFIGS } from '../lib/chains'
-import { zetachain, bsc } from '../lib/rainbowKitConfig'
+import { zetachainMainnet, zetachainTestnet } from '@/lib/walletConfig'
 import { Chain } from '../types/intent'
 
 interface Message {
@@ -24,7 +25,7 @@ interface Message {
 }
 
 export default function SimpleChat() {
-  const { address, isConnected, chain } = useAccount()
+  const { address, isConnected, chainType, evmChainId, displayChain } = useUnifiedWallet()
   const { executeTransaction, isExecuting } = useTxExecutor()
   
   const [messages, setMessages] = useState<Message[]>([])
@@ -33,11 +34,12 @@ export default function SimpleChat() {
   const [pendingTx, setPendingTx] = useState<TransactionRequest | null>(null)
   const messagesEndRef = useRef<HTMLDivElement>(null)
 
-  // Get current chain as Chain type
+  // Get current chain as Chain type (for EVM chains)
   const getCurrentChain = (): Chain | null => {
-    if (!chain) return null
-    if (chain.id === zetachain.id) return 'zetachain'
-    if (chain.id === bsc.id) return 'bsc'
+    if (chainType === 'solana') return 'solana'
+    if (chainType !== 'evm' || !evmChainId) return null
+    if (evmChainId === zetachainMainnet.id || evmChainId === zetachainTestnet.id) return 'zetachain'
+    if (evmChainId === 56 || evmChainId === 97) return 'bsc'
     return null
   }
 

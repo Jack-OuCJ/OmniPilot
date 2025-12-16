@@ -1,27 +1,31 @@
 /**
  * OmniPilot Providers
- * Wraps app with RainbowKit, Wagmi, and TanStack Query providers
+ * Wraps app with Wagmi (EVM), Solana Wallet Standard, and TanStack Query providers
+ * 
+ * Architecture:
+ * - EVM: wagmi + viem
+ * - Solana: @wallet-standard/react (auto-detects wallets, no provider needed)
  */
 
 'use client'
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useState, type ReactNode } from 'react'
-import { RainbowKitProvider } from '@rainbow-me/rainbowkit'
 import { WagmiProvider } from 'wagmi'
-import config from '@/lib/rainbowKitConfig'
-import '@rainbow-me/rainbowkit/styles.css'
+import { wagmiConfig } from '@/lib/walletConfig'
+import { SolanaWalletProvider } from '@/contexts/SolanaWalletContext'
 
 export function Providers(props: { children: ReactNode }) {
   const [queryClient] = useState(() => new QueryClient())
   
   return (
-    <WagmiProvider config={config}>
+    <WagmiProvider config={wagmiConfig}>
       <QueryClientProvider client={queryClient}>
-        <RainbowKitProvider>
+        <SolanaWalletProvider>
           {props.children}
-        </RainbowKitProvider>
+        </SolanaWalletProvider>
       </QueryClientProvider>
     </WagmiProvider>
   )
 }
+

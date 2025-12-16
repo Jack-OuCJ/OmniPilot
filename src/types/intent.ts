@@ -1,20 +1,20 @@
 /**
- * SimpleDemo - 精简的意图类型定义
- * 仅支持 ZETA Transfer 和 ZetaChain 跨链到 BSC
+ * Multi-Chain Intent Type Definitions
+ * Supports ETH, BSC, ZETA with mainnet/testnet switching
  */
 
-export type Chain = 'zetachain' | 'bsc'
+export type Chain = 'ethereum' | 'bsc' | 'zetachain' | 'solana'
 
 export type ActionType = 
-  | 'transfer'              // 链内转账（ZetaChain 上的 ZETA 转账）
-  | 'cross_chain_transfer' // 跨链转账（ZetaChain -> BSC）
+  | 'transfer'              // On-chain transfer
+  | 'cross_chain_transfer' // Cross-chain transfer
 
 export interface Intent {
   action: ActionType
   fromChain?: Chain
   toChain?: Chain
-  fromToken?: string        // 仅支持 'ZETA'
-  toToken?: string          // 仅支持 'ZETA'
+  fromToken?: string
+  toToken?: string
   amount?: string
   recipient?: string
   additionalParams?: Record<string, unknown>

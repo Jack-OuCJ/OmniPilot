@@ -1,7 +1,7 @@
 'use client'
 
 import SimpleChat from '../components/SimpleChat'
-import { ConnectButton } from '@rainbow-me/rainbowkit'
+import WalletConnectButton from '../components/WalletConnectButton'
 
 export default function Home() {
 
@@ -12,11 +12,12 @@ export default function Home() {
           {/* Left side - Title */}
           <div>
             <h1 className="text-2xl font-bold text-gray-900">OmniPilot</h1>
+            <p className="text-sm text-gray-500">Multi-chain Intent Executor</p>
           </div>
           
           {/* Right side - Wallet connection */}
           <div>
-            <ConnectButton showBalance={true} chainStatus="full" accountStatus="full" />
+            <WalletConnectButton />
           </div>
         </div>
       </div>

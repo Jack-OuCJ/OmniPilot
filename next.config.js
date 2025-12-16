@@ -11,6 +11,7 @@ const nextConfig = {
     // Ignore specific problematic files
     config.resolve.alias = {
       ...config.resolve.alias,
+      '@react-native-async-storage/async-storage': false,
     }
     
     config.ignoreWarnings = [

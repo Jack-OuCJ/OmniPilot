@@ -1,13 +1,15 @@
 /**
  * OmniPilot - Transaction Executor Hook
- * Handles transaction signing and broadcasting
+ * Handles transaction signing and broadcasting for both EVM and Solana
  */
 
 import { useState } from 'react'
 import { useWalletClient, useSwitchChain, useAccount } from 'wagmi'
-import { parseEther, parseGwei } from 'viem'
+import { useSolanaWallet } from '@/contexts/SolanaWalletContext'
+import { Connection, Transaction, SystemProgram, PublicKey } from '@solana/web3.js'
 
-export interface UnsignedTransaction {
+// EVM transaction
+export interface EVMUnsignedTransaction {
   chainId: number
   to: string
   data: string
@@ -15,12 +17,29 @@ export interface UnsignedTransaction {
   gasLimit?: string
 }
 
+// Solana transaction
+export interface SolanaUnsignedTransaction {
+  cluster: 'mainnet-beta' | 'testnet' | 'devnet'
+  instructions: Array<{
+    programId: string
+    keys: Array<{
+      pubkey: string
+      isSigner: boolean
+      isWritable: boolean
+    }>
+    data: string
+  }>
+}
+
+export type UnsignedTransaction = EVMUnsignedTransaction | SolanaUnsignedTransaction
+
 export interface TransactionRequest {
   action: 'SIGN_REQUEST'
   payload: UnsignedTransaction
   meta: {
     description: string
     intent: any
+    chainType: 'evm' | 'solana'
   }
 }
 
@@ -32,13 +51,129 @@ export interface ExecutionResult {
 }
 
 export function useTxExecutor() {
-  const { address } = useAccount()
+  // EVM hooks
+  const { address: evmAddress } = useAccount()
   const { data: walletClient } = useWalletClient()
   const { switchChainAsync } = useSwitchChain()
+  
+  // Solana hooks
+  const { signAndSendTransaction: solanaSendTx, address: solanaAddress } = useSolanaWallet()
+  
   const [isExecuting, setIsExecuting] = useState(false)
 
   /**
+   * Execute EVM transaction
+   */
+  const executeEVMTransaction = async (
+    payload: EVMUnsignedTransaction
+  ): Promise<ExecutionResult> => {
+    if (!walletClient || !evmAddress) {
+      throw new Error('EVM wallet not connected')
+    }
+
+    const { chainId, to, data, value, gasLimit } = payload
+
+    console.log('🔐 Executing EVM transaction')
+
+    // Check if we need to switch chain
+    const currentChainId = walletClient.chain?.id
+    if (currentChainId !== chainId) {
+      console.log(`🔄 Switching network from ${currentChainId} to ${chainId}...`)
+      
+      try {
+        await switchChainAsync({ chainId })
+        await new Promise(resolve => setTimeout(resolve, 1500))
+        console.log('✅ Network switched successfully')
+      } catch (switchError: any) {
+        throw new Error(`Failed to switch network: ${switchError.message}`)
+      }
+    }
+
+    // Prepare transaction
+    const txParams: any = {
+      account: evmAddress,
+      to: to as `0x${string}`,
+      data: data as `0x${string}`,
+      value: BigInt(value),
+      chain: walletClient.chain,
+    }
+
+    if (gasLimit) {
+      txParams.gas = BigInt(gasLimit)
+    }
+
+    console.log('📝 Requesting signature from wallet...')
+    
+    // Sign and send transaction
+    const txHash = await walletClient.sendTransaction(txParams)
+    
+    console.log('✅ EVM transaction signed and sent:', txHash)
+
+    return {
+      success: true,
+      txHash,
+    }
+  }
+
+  /**
+   * Execute Solana transaction
+   */
+  const executeSolanaTransaction = async (
+    payload: SolanaUnsignedTransaction
+  ): Promise<ExecutionResult> => {
+    if (!solanaAddress) {
+      throw new Error('Solana wallet not connected')
+    }
+
+    console.log('🔐 Executing Solana transaction')
+
+    // Get RPC endpoint
+    const rpcEndpoint = payload.cluster === 'mainnet-beta'
+      ? 'https://api.mainnet-beta.solana.com'
+      : payload.cluster === 'testnet'
+      ? 'https://api.testnet.solana.com'
+      : 'https://api.devnet.solana.com'
+
+    const connection = new Connection(rpcEndpoint, 'confirmed')
+
+    // Build transaction
+    const transaction = new Transaction()
+    
+    for (const ix of payload.instructions) {
+      const keys = ix.keys.map(k => ({
+        pubkey: new PublicKey(k.pubkey),
+        isSigner: k.isSigner,
+        isWritable: k.isWritable,
+      }))
+      
+      transaction.add({
+        programId: new PublicKey(ix.programId),
+        keys,
+        data: Buffer.from(ix.data, 'base64'),
+      })
+    }
+
+    // Get recent blockhash
+    const { blockhash } = await connection.getLatestBlockhash()
+    transaction.recentBlockhash = blockhash
+    transaction.feePayer = new PublicKey(solanaAddress)
+
+    console.log('📝 Requesting signature from Solana wallet...')
+
+    // Sign and send via Wallet Standard
+    const signature = await solanaSendTx(transaction, connection)
+    
+    console.log('✅ Solana transaction signed and sent:', signature)
+
+    return {
+      success: true,
+      txHash: signature,
+    }
+  }
+
+  /**
    * Execute transaction from MCP Server response
+   * Automatically detects and handles EVM or Solana transactions
    */
   const executeTransaction = async (
     transactionRequest: TransactionRequest
@@ -46,56 +181,17 @@ export function useTxExecutor() {
     setIsExecuting(true)
 
     try {
-      // Validate wallet connection
-      if (!walletClient || !address) {
-        throw new Error('Wallet not connected')
-      }
+      const { payload, meta } = transactionRequest
+      const chainType = meta.chainType
 
-      const { payload } = transactionRequest
-      const { chainId, to, data, value, gasLimit } = payload
+      console.log(`🔐 Executing ${chainType.toUpperCase()} transaction:`, meta.description)
 
-      console.log('🔐 Executing transaction:', transactionRequest.meta.description)
-      console.log('Transaction payload:', payload)
-
-      // Check if we need to switch chain
-      const currentChainId = walletClient.chain?.id
-      if (currentChainId !== chainId) {
-        console.log(`🔄 Switching network from ${currentChainId} to ${chainId}...`)
-        
-        try {
-          await switchChainAsync({ chainId })
-          // Wait for chain switch to complete
-          await new Promise(resolve => setTimeout(resolve, 1500))
-          console.log('✅ Network switched successfully')
-        } catch (switchError: any) {
-          throw new Error(`Failed to switch network: ${switchError.message}`)
-        }
-      }
-
-      // Prepare transaction
-      const txParams: any = {
-        account: address,
-        to: to as `0x${string}`,
-        data: data as `0x${string}`,
-        value: BigInt(value),
-        chain: walletClient.chain,
-      }
-
-      // Add gas limit if provided
-      if (gasLimit) {
-        txParams.gas = BigInt(gasLimit)
-      }
-
-      console.log('📝 Requesting signature from wallet...')
-      
-      // Sign and send transaction
-      const txHash = await walletClient.sendTransaction(txParams)
-      
-      console.log('✅ Transaction signed and sent:', txHash)
-
-      return {
-        success: true,
-        txHash,
+      if (chainType === 'evm') {
+        return await executeEVMTransaction(payload as EVMUnsignedTransaction)
+      } else if (chainType === 'solana') {
+        return await executeSolanaTransaction(payload as SolanaUnsignedTransaction)
+      } else {
+        throw new Error(`Unsupported chain type: ${chainType}`)
       }
 
     } catch (error: any) {

@@ -1,7 +1,7 @@
 {
   "name": "mcp-server",
   "version": "1.0.0",
-  "description": "OmniPilot MCP Server - Intent parsing and transaction building",
+  "description": "OmniPilot MCP Server - Pure blockchain toolbox for transaction building",
   "main": "dist/index.js",
   "scripts": {
     "build": "tsc",
@@ -12,8 +12,8 @@
   "keywords": [
     "mcp",
     "blockchain",
-    "intent",
-    "transaction"
+    "transaction",
+    "tools"
   ],
   "author": "",
   "license": "ISC",
@@ -23,7 +23,6 @@
     "dotenv": "^17.2.3",
     "ethers": "^6.16.0",
     "express": "^5.2.1",
-    "openai": "^6.10.0",
     "zod": "^4.2.0"
   },
   "devDependencies": {
