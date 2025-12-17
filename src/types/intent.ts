@@ -1,9 +1,21 @@
 /**
  * Multi-Chain Intent Type Definitions
- * Supports ETH, BSC, ZETA with mainnet/testnet switching
+ * Supports all configured chains with mainnet/testnet
  */
 
-export type Chain = 'ethereum' | 'bsc' | 'zetachain' | 'solana'
+export type Chain = 
+  | 'ethereum'          // Ethereum Mainnet
+  | 'sepolia'           // Ethereum Sepolia Testnet
+  | 'bsc'               // BNB Chain Mainnet
+  | 'bsc-testnet'       // BSC Testnet
+  | 'polygon'           // Polygon Mainnet
+  | 'arbitrum'          // Arbitrum One
+  | 'optimism'          // Optimism Mainnet
+  | 'avalanche'         // Avalanche C-Chain
+  | 'base'              // Base Mainnet
+  | 'zetachain'         // ZetaChain Mainnet
+  | 'zetachain-testnet' // ZetaChain Testnet
+  | 'solana'            // Solana Mainnet
 
 export type ActionType = 
   | 'transfer'              // On-chain transfer

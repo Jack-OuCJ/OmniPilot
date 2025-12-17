@@ -1,6 +1,7 @@
 /**
  * Wallet Connect Button
  * Unified wallet connection UI for both EVM and Solana
+ * RainbowKit-style UI with network selector and account modal
  */
 
 'use client'
@@ -9,11 +10,16 @@ import { useState } from 'react'
 import { useConnect, useDisconnect, useAccount } from 'wagmi'
 import { useSolanaWallet } from '@/contexts/SolanaWalletContext'
 import { useUnifiedWallet } from '@/hooks/useUnifiedWallet'
-import { Wallet } from 'lucide-react'
+import { useWalletBalance } from '@/hooks/useWalletBalance'
+import { Wallet, ChevronDown } from 'lucide-react'
+import AccountModal from './AccountModal'
+import NetworkSelectorModal from './NetworkSelectorModal'
 
 export default function WalletConnectButton() {
   const [showModal, setShowModal] = useState(false)
   const [walletType, setWalletType] = useState<'evm' | 'solana' | null>(null)
+  const [showAccountModal, setShowAccountModal] = useState(false)
+  const [showNetworkModal, setShowNetworkModal] = useState(false)
   
   // EVM
   const { connectors, connect: evmConnect } = useConnect()
@@ -29,7 +35,10 @@ export default function WalletConnectButton() {
   } = useSolanaWallet()
   
   // Unified state
-  const { displayAddress, displayChain, isConnected } = useUnifiedWallet()
+  const { address, displayAddress, displayChain, isConnected } = useUnifiedWallet()
+  
+  // Balance
+  const { displayBalance } = useWalletBalance()
 
   const handleConnect = (type: 'evm' | 'solana') => {
     setWalletType(type)
@@ -80,17 +89,54 @@ export default function WalletConnectButton() {
         </button>
       ) : (
         <div className="flex items-center gap-2">
-          <div className="px-4 py-2 bg-gray-100 dark:bg-gray-800 rounded-lg">
-            <div className="text-xs text-gray-500 dark:text-gray-400">{displayChain}</div>
-            <div className="text-sm font-mono">{displayAddress}</div>
-          </div>
+          {/* Network Button - Show for both EVM and Solana, but only EVM can switch */}
+          {(evmConnected || solanaConnected) && (
+            <button
+              onClick={() => evmConnected && setShowNetworkModal(true)}
+              disabled={solanaConnected && !evmConnected}
+              className="flex items-center gap-2 px-3 py-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 hover:border-gray-300 dark:hover:border-gray-600 rounded-xl transition-all shadow-sm disabled:opacity-60 disabled:cursor-not-allowed hover:scale-105 active:scale-95 active:animate-bounce-once"
+            >
+              <span className="text-sm font-medium text-gray-900 dark:text-white">
+                {displayChain}
+              </span>
+              {evmConnected && <ChevronDown className="w-4 h-4 text-gray-500" />}
+            </button>
+          )}
+
+          {/* Account Button */}
           <button
-            onClick={handleDisconnect}
-            className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg transition-colors"
+            onClick={() => setShowAccountModal(true)}
+            className="flex items-center gap-3 px-4 py-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 hover:border-gray-300 dark:hover:border-gray-600 rounded-xl transition-all shadow-sm hover:scale-105 active:scale-95 active:animate-bounce-once"
           >
-            Disconnect
+            <span className="text-sm font-medium text-gray-900 dark:text-white">
+              {displayBalance}
+            </span>
+            <div className="flex items-center gap-2">
+              <span className="text-sm font-mono text-gray-700 dark:text-gray-300">
+                {displayAddress}
+              </span>
+              <ChevronDown className="w-4 h-4 text-gray-500" />
+            </div>
           </button>
         </div>
+      )}
+
+      {/* Account Modal */}
+      <AccountModal
+        isOpen={showAccountModal}
+        onClose={() => setShowAccountModal(false)}
+        address={address || ''}
+        balance={displayBalance}
+        chainName={displayChain || ''}
+        onDisconnect={handleDisconnect}
+      />
+
+      {/* Network Selector Modal */}
+      {evmConnected && (
+        <NetworkSelectorModal
+          isOpen={showNetworkModal}
+          onClose={() => setShowNetworkModal(false)}
+        />
       )}
 
       {/* Modal */}
@@ -165,7 +211,7 @@ export default function WalletConnectButton() {
                   <div className="space-y-2">
                     {solanaWallets.map((wallet) => (
                       <button
-                        key={wallet.name}
+                        key={wallet.uniqueId || wallet.name}
                         onClick={() => handleSolanaConnect(wallet.name)}
                         className="w-full p-4 bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 rounded-lg transition-colors text-left"
                       >

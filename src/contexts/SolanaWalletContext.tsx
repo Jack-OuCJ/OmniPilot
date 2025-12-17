@@ -1,49 +1,25 @@
 /**
- * Solana Wallet Context using Wallet Standard
- * Provides unified interface for Solana wallet connections
+ * Solana Wallet Context Adapter
+ * Adapts @solana/wallet-adapter-react to the existing context interface
  * 
- * Supports:
- * - Wallet detection via Wallet Standard
- * - Connect/disconnect operations
- * - Transaction signing (signAndSendTransaction preferred, fallback to signTransaction)
+ * This allows us to use the official Solana Wallet Adapter (which supports MetaMask Snaps via Solflare)
+ * while maintaining compatibility with the existing UI components.
  */
 
 'use client'
 
-import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react'
-import { Connection, PublicKey, Transaction, VersionedTransaction } from '@solana/web3.js'
-import { useWallets } from '@wallet-standard/react'
+import React, { createContext, useContext, ReactNode, useMemo } from 'react'
+import { Connection, Transaction } from '@solana/web3.js'
+import { useWallet, useConnection } from '@solana/wallet-adapter-react'
 
-// Define Wallet type based on Wallet Standard
+// Define Wallet type based on Wallet Standard (Mocked for compatibility)
 interface WalletStandardWallet {
   name: string
   icon?: string
   chains: string[]
   accounts: any[]
   features: Record<string, any>
-}
-
-// Solana wallet feature types
-interface SolanaSignAndSendTransactionFeature {
-  'solana:signAndSendTransaction': {
-    version: string
-    supportedTransactionVersions: readonly ('legacy' | number)[]
-    signAndSendTransaction: (options: {
-      transaction: Transaction | VersionedTransaction
-      chain?: string
-    }) => Promise<{ signature: string }>
-  }
-}
-
-interface SolanaSignTransactionFeature {
-  'solana:signTransaction': {
-    version: string
-    supportedTransactionVersions: readonly ('legacy' | number)[]
-    signTransaction: (options: {
-      transaction: Transaction | VersionedTransaction
-      chain?: string
-    }) => Promise<{ signedTransaction: Transaction | VersionedTransaction }>
-  }
+  uniqueId?: string // Unique identifier to handle duplicate wallet names
 }
 
 interface SolanaWalletContextType {
@@ -62,6 +38,9 @@ interface SolanaWalletContextType {
   // Transaction
   signAndSendTransaction: (transaction: Transaction, connection: Connection) => Promise<string>
   
+  // Connection
+  connection: Connection | null
+  
   // Loading state
   isConnecting: boolean
 }
@@ -70,125 +49,98 @@ const SolanaWalletContext = createContext<SolanaWalletContextType | null>(null)
 
 interface SolanaWalletProviderProps {
   children: ReactNode
-  endpoint?: string
+  endpoint?: string // Ignored, handled by SolanaProvider
 }
 
-export function SolanaWalletProvider({ children, endpoint = 'https://api.devnet.solana.com' }: SolanaWalletProviderProps) {
-  const wallets = useWallets()
-  const [wallet, setWallet] = useState<WalletStandardWallet | null>(null)
-  const [address, setAddress] = useState<string | null>(null)
-  const [isConnecting, setIsConnecting] = useState(false)
-  
-  // Filter Solana wallets from Wallet Standard
-  const availableWallets = (wallets as unknown as WalletStandardWallet[]).filter((w: WalletStandardWallet) => 
-    w.chains.some((chain: string) => chain.startsWith('solana:'))
-  )
+export function SolanaWalletProvider({ children }: SolanaWalletProviderProps) {
+  const { connection } = useConnection()
+  const { 
+    wallet: adapterWallet, 
+    connect: adapterConnect, 
+    disconnect: adapterDisconnect, 
+    select, 
+    wallets, 
+    publicKey, 
+    sendTransaction,
+    connected, 
+    connecting 
+  } = useWallet()
 
-  /**
-   * Connect to a Solana wallet
-   */
+  // Map adapter wallets to WalletStandardWallet shape
+  const availableWallets = useMemo(() => {
+    return wallets.map((w, index) => ({
+      name: w.adapter.name,
+      icon: w.adapter.icon,
+      chains: ['solana:devnet'], // Dummy chain
+      accounts: [], 
+      features: {},
+      // Add unique id to handle duplicate wallet names
+      uniqueId: `${w.adapter.name}-${w.readyState}-${index}`
+    }))
+  }, [wallets])
+
+  const wallet = useMemo(() => {
+     if (!adapterWallet) return null
+     return {
+        name: adapterWallet.adapter.name,
+        icon: adapterWallet.adapter.icon,
+        chains: ['solana:devnet'],
+        accounts: publicKey ? [{ address: publicKey.toBase58() }] : [],
+        features: {}
+     }
+  }, [adapterWallet, publicKey])
+
   const connect = async (selectedWallet: WalletStandardWallet) => {
-    try {
-      setIsConnecting(true)
-      
-      // Get the connect feature
-      const connectFeature = selectedWallet.features['standard:connect']
-      if (!connectFeature) {
-        throw new Error('Wallet does not support standard:connect')
-      }
-
-      // Connect and get accounts
-      const result = await connectFeature.connect()
-      
-      if (result.accounts && result.accounts.length > 0) {
-        const account = result.accounts[0]
-        const publicKey = new PublicKey(account.address)
+      try {
+        // Find the matching wallet adapter from the wallets list
+        const matchingWallet = wallets.find(w => {
+          // Match by uniqueId first (most reliable), then by name
+          if (selectedWallet.uniqueId) {
+            return selectedWallet.uniqueId.startsWith(w.adapter.name)
+          }
+          return w.adapter.name === selectedWallet.name
+        })
         
-        setWallet(selectedWallet)
-        setAddress(publicKey.toBase58())
+        if (!matchingWallet) {
+          throw new Error(`Wallet ${selectedWallet.name} not found`)
+        }
         
-        console.log('✅ Solana wallet connected:', publicKey.toBase58())
-      } else {
-        throw new Error('No accounts returned from wallet')
+        // Select the wallet first
+        select(matchingWallet.adapter.name)
+        
+        // Wait a bit longer for the wallet selection to be processed
+        await new Promise(resolve => setTimeout(resolve, 100))
+        
+        // Now connect to the selected wallet
+        await adapterConnect()
+      } catch (error) {
+        console.error('Failed to connect to Solana wallet:', error)
+        throw error
       }
-    } catch (error) {
-      console.error('Failed to connect Solana wallet:', error)
-      throw error
-    } finally {
-      setIsConnecting(false)
-    }
   }
 
-  /**
-   * Disconnect from current wallet
-   */
-  const disconnect = () => {
-    if (wallet && wallet.features['standard:disconnect']) {
-      wallet.features['standard:disconnect'].disconnect()
-    }
-    
-    setWallet(null)
-    setAddress(null)
-    
-    console.log('🔌 Solana wallet disconnected')
+  const disconnect = async () => {
+      await adapterDisconnect()
   }
 
-  /**
-   * Sign and send transaction
-   * Prefers signAndSendTransaction, falls back to signTransaction + sendRawTransaction
-   */
   const signAndSendTransaction = async (
     transaction: Transaction,
-    connection: Connection
+    _connection: Connection // Ignored, adapter uses its own connection or we pass it
   ): Promise<string> => {
-    if (!wallet || !address) {
-      throw new Error('Wallet not connected')
-    }
-
-    // Try signAndSendTransaction first (preferred)
-    const signAndSendFeature = wallet.features['solana:signAndSendTransaction'] as 
-      SolanaSignAndSendTransactionFeature['solana:signAndSendTransaction'] | undefined
-    
-    if (signAndSendFeature) {
-      console.log('📝 Using signAndSendTransaction...')
-      
-      const result = await signAndSendFeature.signAndSendTransaction({
-        transaction,
-      })
-      
-      return result.signature
-    }
-
-    // Fallback to signTransaction + sendRawTransaction
-    const signFeature = wallet.features['solana:signTransaction'] as 
-      SolanaSignTransactionFeature['solana:signTransaction'] | undefined
-    
-    if (signFeature) {
-      console.log('📝 Using signTransaction + sendRawTransaction...')
-      
-      const result = await signFeature.signTransaction({
-        transaction,
-      })
-      
-      const signature = await connection.sendRawTransaction(
-        result.signedTransaction.serialize()
-      )
-      
-      return signature
-    }
-
-    throw new Error('Wallet does not support transaction signing')
+      // Note: sendTransaction from useWallet automatically signs and sends
+      return await sendTransaction(transaction, connection)
   }
 
   const value: SolanaWalletContextType = {
     wallet,
-    address,
-    isConnected: !!wallet && !!address,
+    address: publicKey ? publicKey.toBase58() : null,
+    isConnected: connected,
     availableWallets,
     connect,
     disconnect,
     signAndSendTransaction,
-    isConnecting,
+    connection,
+    isConnecting: connecting,
   }
 
   return (
@@ -210,4 +162,3 @@ export function useSolanaWallet() {
   
   return context
 }
-

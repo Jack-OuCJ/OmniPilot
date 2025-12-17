@@ -1,11 +1,12 @@
 /**
  * Multi-Chain Configuration
- * Supports ETH, BSC, ZETA with mainnet/testnet switching
+ * Supports ETH, BSC, ZETA with all networks available
  * 
  * Note: Only EVM-compatible chains are supported
  */
 
 import { Chain } from '../types/intent'
+import { ETHEREUM_RPC, BSC_RPC, ZETACHAIN_RPC, SOLANA_RPC, BLOCK_EXPLORERS } from './rpcConfig'
 
 export interface ChainConfig {
   chainId: string
@@ -19,13 +20,11 @@ export interface ChainConfig {
   blockExplorerUrls: string[]
 }
 
-// Get network environment from env
-const isMainnet = process.env.NEXT_PUBLIC_NETWORK_ENV === 'mainnet'
-
 /**
- * Mainnet Chain Configurations
+ * All Chain Configurations
+ * Each chain (including mainnet/testnet variants) has its own key
  */
-const MAINNET_CONFIGS: Record<Chain, ChainConfig> = {
+export const ALL_CHAIN_CONFIGS: Record<Chain, ChainConfig> = {
   ethereum: {
     chainId: '0x1', // 1
     chainName: 'Ethereum Mainnet',
@@ -34,60 +33,32 @@ const MAINNET_CONFIGS: Record<Chain, ChainConfig> = {
       symbol: 'ETH',
       decimals: 18,
     },
-    rpcUrls: ['https://eth.llamarpc.com'],
-    blockExplorerUrls: ['https://etherscan.io'],
+    rpcUrls: [ETHEREUM_RPC.mainnet],
+    blockExplorerUrls: [BLOCK_EXPLORERS.ethereum.mainnet],
   },
-  bsc: {
-    chainId: '0x38', // 56
-    chainName: 'BNB Smart Chain',
-    nativeCurrency: {
-      name: 'BNB',
-      symbol: 'BNB',
-      decimals: 18,
-    },
-    rpcUrls: ['https://bsc-dataseed.binance.org'],
-    blockExplorerUrls: ['https://bscscan.com'],
-  },
-  zetachain: {
-    chainId: '0x1b58', // 7000
-    chainName: 'ZetaChain Mainnet',
-    nativeCurrency: {
-      name: 'ZETA',
-      symbol: 'ZETA',
-      decimals: 18,
-    },
-    rpcUrls: ['https://zetachain-evm.blockpi.network/v1/rpc/public'],
-    blockExplorerUrls: ['https://zetascan.com'],
-  },
-  solana: {
-    chainId: 'solana-mainnet',
-    chainName: 'Solana Mainnet',
-    nativeCurrency: {
-      name: 'Solana',
-      symbol: 'SOL',
-      decimals: 9,
-    },
-    rpcUrls: ['https://api.mainnet-beta.solana.com'],
-    blockExplorerUrls: ['https://explorer.solana.com'],
-  },
-}
-
-/**
- * Testnet Chain Configurations
- */
-const TESTNET_CONFIGS: Record<Chain, ChainConfig> = {
-  ethereum: {
-    chainId: '0xaa36a7', // 11155111 (Sepolia)
-    chainName: 'Sepolia Testnet',
+  sepolia: {
+    chainId: '0xaa36a7', // 11155111
+    chainName: 'Sepolia',
     nativeCurrency: {
       name: 'Sepolia Ether',
       symbol: 'ETH',
       decimals: 18,
     },
-    rpcUrls: ['https://sepolia.gateway.tenderly.co'],
-    blockExplorerUrls: ['https://sepolia.etherscan.io'],
+    rpcUrls: [ETHEREUM_RPC.sepolia],
+    blockExplorerUrls: [BLOCK_EXPLORERS.ethereum.sepolia],
   },
   bsc: {
+    chainId: '0x38', // 56
+    chainName: 'BNB Chain',
+    nativeCurrency: {
+      name: 'BNB',
+      symbol: 'BNB',
+      decimals: 18,
+    },
+    rpcUrls: [BSC_RPC.mainnet],
+    blockExplorerUrls: [BLOCK_EXPLORERS.bsc.mainnet],
+  },
+  'bsc-testnet': {
     chainId: '0x61', // 97
     chainName: 'BSC Testnet',
     nativeCurrency: {
@@ -95,39 +66,121 @@ const TESTNET_CONFIGS: Record<Chain, ChainConfig> = {
       symbol: 'BNB',
       decimals: 18,
     },
-    rpcUrls: ['https://data-seed-prebsc-1-s1.binance.org:8545'],
-    blockExplorerUrls: ['https://testnet.bscscan.com'],
+    rpcUrls: [BSC_RPC.testnet],
+    blockExplorerUrls: [BLOCK_EXPLORERS.bsc.testnet],
+  },
+  polygon: {
+    chainId: '0x89', // 137
+    chainName: 'Polygon',
+    nativeCurrency: {
+      name: 'MATIC',
+      symbol: 'MATIC',
+      decimals: 18,
+    },
+    rpcUrls: ['https://polygon-rpc.com'],
+    blockExplorerUrls: ['https://polygonscan.com'],
+  },
+  arbitrum: {
+    chainId: '0xa4b1', // 42161
+    chainName: 'Arbitrum One',
+    nativeCurrency: {
+      name: 'Ether',
+      symbol: 'ETH',
+      decimals: 18,
+    },
+    rpcUrls: ['https://arb1.arbitrum.io/rpc'],
+    blockExplorerUrls: ['https://arbiscan.io'],
+  },
+  optimism: {
+    chainId: '0xa', // 10
+    chainName: 'Optimism',
+    nativeCurrency: {
+      name: 'Ether',
+      symbol: 'ETH',
+      decimals: 18,
+    },
+    rpcUrls: ['https://mainnet.optimism.io'],
+    blockExplorerUrls: ['https://optimistic.etherscan.io'],
+  },
+  avalanche: {
+    chainId: '0xa86a', // 43114
+    chainName: 'Avalanche C-Chain',
+    nativeCurrency: {
+      name: 'Avalanche',
+      symbol: 'AVAX',
+      decimals: 18,
+    },
+    rpcUrls: ['https://api.avax.network/ext/bc/C/rpc'],
+    blockExplorerUrls: ['https://snowtrace.io'],
+  },
+  base: {
+    chainId: '0x2105', // 8453
+    chainName: 'Base',
+    nativeCurrency: {
+      name: 'Ether',
+      symbol: 'ETH',
+      decimals: 18,
+    },
+    rpcUrls: ['https://mainnet.base.org'],
+    blockExplorerUrls: ['https://basescan.org'],
   },
   zetachain: {
-    chainId: '0x1b59', // 7001
-    chainName: 'ZetaChain Athens Testnet',
+    chainId: '0x1b58', // 7000
+    chainName: 'ZetaChain',
     nativeCurrency: {
       name: 'ZETA',
       symbol: 'ZETA',
       decimals: 18,
     },
-    rpcUrls: ['https://zetachain-athens-evm.blockpi.network/v1/rpc/public'],
-    blockExplorerUrls: ['https://athens.explorer.zetachain.com'],
+    rpcUrls: [ZETACHAIN_RPC.mainnet],
+    blockExplorerUrls: [BLOCK_EXPLORERS.zetachain.mainnet],
+  },
+  'zetachain-testnet': {
+    chainId: '0x1b59', // 7001
+    chainName: 'ZetaChain Testnet',
+    nativeCurrency: {
+      name: 'ZETA',
+      symbol: 'ZETA',
+      decimals: 18,
+    },
+    rpcUrls: [ZETACHAIN_RPC.testnet],
+    blockExplorerUrls: [BLOCK_EXPLORERS.zetachain.testnet],
   },
   solana: {
-    chainId: 'solana-devnet',
-    chainName: 'Solana Devnet',
+    chainId: 'solana-mainnet',
+    chainName: 'Solana',
     nativeCurrency: {
       name: 'Solana',
       symbol: 'SOL',
       decimals: 9,
     },
-    rpcUrls: ['https://api.devnet.solana.com'],
-    blockExplorerUrls: ['https://explorer.solana.com/?cluster=devnet'],
+    rpcUrls: [SOLANA_RPC.mainnet],
+    blockExplorerUrls: [BLOCK_EXPLORERS.solana.mainnet],
   },
 }
 
 /**
- * Get chain configurations based on network environment
+ * Legacy configs for backwards compatibility
+ * @deprecated Use ALL_CHAIN_CONFIGS instead
  */
-export const CHAIN_CONFIGS: Record<Chain, ChainConfig> = isMainnet
-  ? MAINNET_CONFIGS
-  : TESTNET_CONFIGS
+export const MAINNET_CONFIGS = {
+  ethereum: ALL_CHAIN_CONFIGS.ethereum,
+  bsc: ALL_CHAIN_CONFIGS.bsc,
+  zetachain: ALL_CHAIN_CONFIGS.zetachain,
+  solana: ALL_CHAIN_CONFIGS.solana,
+}
+
+export const TESTNET_CONFIGS = {
+  ethereum: ALL_CHAIN_CONFIGS.sepolia,
+  bsc: ALL_CHAIN_CONFIGS['bsc-testnet'],
+  zetachain: ALL_CHAIN_CONFIGS['zetachain-testnet'],
+  solana: ALL_CHAIN_CONFIGS.solana,
+}
+
+/**
+ * Default chain configs - use ALL_CHAIN_CONFIGS for all chains
+ */
+export const CHAIN_CONFIGS = ALL_CHAIN_CONFIGS
 
 /**
  * 切换到指定链
@@ -167,9 +220,14 @@ export async function switchToChain(chain: Chain): Promise<void> {
 }
 
 /**
- * 获取链的显示名称
+ * Get chain display name
  */
 export function getChainDisplayName(chain: Chain): string {
-  return CHAIN_CONFIGS[chain].chainName
+  const config = CHAIN_CONFIGS[chain]
+  if (!config) {
+    console.warn(`Chain config not found for: ${chain}`)
+    return chain.toUpperCase()
+  }
+  return config.chainName
 }
 

@@ -6,7 +6,7 @@
 import { Intent } from '../types/intent'
 import type { WalletClient } from 'viem'
 import { parseEther, isAddress, getContract, createPublicClient, http } from 'viem'
-import { zetachain } from './rainbowKitConfig'
+import { zetachain } from './walletConfig'
 
 /**
  * Get ZetaChain Gateway contract address
@@ -62,9 +62,12 @@ export async function zetaChainCrossChainTransfer(
 ): Promise<string> {
   console.log('🔍 ZetaChain cross-chain transfer:', intent)
 
-  // Validate parameters
-  if (intent.fromChain !== 'zetachain' || intent.toChain !== 'bsc') {
-    throw new Error('Only supports cross-chain from ZetaChain to BSC')
+  // Validate cross-chain route (mainnet or testnet)
+  const validFromChains = ['zetachain', 'zetachain-testnet']
+  const validToChains = ['bsc', 'bsc-testnet']
+  
+  if (!validFromChains.includes(intent.fromChain || '') || !validToChains.includes(intent.toChain || '')) {
+    throw new Error('Cross-chain currently only supports ZetaChain/ZetaChain-Testnet -> BSC/BSC-Testnet')
   }
 
   if (!intent.amount) {

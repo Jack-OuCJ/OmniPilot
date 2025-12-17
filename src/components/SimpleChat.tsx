@@ -38,9 +38,22 @@ export default function SimpleChat() {
   const getCurrentChain = (): Chain | null => {
     if (chainType === 'solana') return 'solana'
     if (chainType !== 'evm' || !evmChainId) return null
-    if (evmChainId === zetachainMainnet.id || evmChainId === zetachainTestnet.id) return 'zetachain'
-    if (evmChainId === 56 || evmChainId === 97) return 'bsc'
-    return null
+    
+    // Map chain ID to Chain type
+    switch (evmChainId) {
+      case 1: return 'ethereum'
+      case 11155111: return 'sepolia'
+      case 56: return 'bsc'
+      case 97: return 'bsc-testnet'
+      case 137: return 'polygon'
+      case 42161: return 'arbitrum'
+      case 10: return 'optimism'
+      case 43114: return 'avalanche'
+      case 8453: return 'base'
+      case 7000: return 'zetachain'
+      case 7001: return 'zetachain-testnet'
+      default: return null
+    }
   }
 
   const currentChain = getCurrentChain()

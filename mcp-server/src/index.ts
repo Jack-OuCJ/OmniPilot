@@ -12,8 +12,11 @@
 import express, { Request, Response } from 'express'
 import cors from 'cors'
 import dotenv from 'dotenv'
-import { buildTransaction } from './tools/transaction'
+import { buildEvmTransfer, EVM_TRANSFER_TOOL } from './tools/evm-tools'
+import { buildSolanaTransfer, SOL_TRANSFER_TOOL } from './tools/solana-tools'
+import { buildZetaTransfer, buildZetaCrossChainTransfer, ZETA_TRANSFER_TOOL, ZETA_CROSS_CHAIN_TRANSFER_TOOL } from './tools/zeta-tools'
 import { MCPError } from './types/errors'
+import { Intent } from './types'
 
 // Load environment variables
 dotenv.config()
@@ -37,99 +40,162 @@ app.get('/health', (req: Request, res: Response) => {
 app.get('/api/tools', (req: Request, res: Response) => {
   res.json({
     tools: [
-      {
-        name: 'build_transaction',
-        description: 'Build unsigned blockchain transaction from intent',
-        inputSchema: {
-          type: 'object',
-          properties: {
-            intent: {
-              type: 'object',
-              required: ['action'],
-              properties: {
-                action: {
-                  type: 'string',
-                  enum: ['transfer', 'cross_chain_transfer'],
-                  description: 'Type of transaction'
-                },
-                fromChain: {
-                  type: 'string',
-                  enum: ['zetachain', 'bsc'],
-                  description: 'Source chain'
-                },
-                toChain: {
-                  type: 'string',
-                  enum: ['zetachain', 'bsc'],
-                  description: 'Target chain'
-                },
-                fromToken: {
-                  type: 'string',
-                  description: 'Source token (e.g., ZETA)'
-                },
-                toToken: {
-                  type: 'string',
-                  description: 'Target token (e.g., ZETA)'
-                },
-                amount: {
-                  type: 'string',
-                  description: 'Amount to transfer'
-                },
-                recipient: {
-                  type: 'string',
-                  description: 'Recipient address'
-                }
-              }
-            }
-          },
-          required: ['intent']
-        }
-      }
+      EVM_TRANSFER_TOOL,
+      SOL_TRANSFER_TOOL,
+      ZETA_TRANSFER_TOOL,
+      ZETA_CROSS_CHAIN_TRANSFER_TOOL,
     ]
   })
 })
 
 /**
- * POST /api/tools/build_transaction
- * Execute build_transaction tool
+ * POST /api/tools/evm_transfer
+ * Build EVM native token transfer transaction
  */
-app.post('/api/tools/build_transaction', async (req: Request, res: Response) => {
+app.post('/api/tools/evm_transfer', async (req: Request, res: Response) => {
   try {
     const { intent } = req.body
 
     if (!intent) {
       return res.status(400).json({
-        error: {
-          code: 1004,
-          message: 'Missing intent parameter',
-        }
+        error: { code: 1004, message: 'Missing intent parameter' }
       })
     }
 
-    console.log('\n=== MCP Tool Call: build_transaction ===')
+    console.log('\n=== MCP Tool Call: evm_transfer ===')
     console.log('Intent:', JSON.stringify(intent, null, 2))
 
-    // Execute pure computation - build transaction
-    const transactionRequest = await buildTransaction(intent)
-    console.log('✅ Transaction built:', transactionRequest.action)
-
-    // Return result
-    res.json(transactionRequest)
-
+    const transactionData = await buildEvmTransfer(intent)
+    
+    res.json({
+      action: 'TRANSACTION',
+      params: transactionData,
+      meta: {
+        description: `Transfer ${intent.amount} ${intent.fromToken || 'native token'} on ${intent.fromChain} to ${intent.recipient}`,
+        intent,
+      }
+    })
   } catch (error: any) {
     console.error('\n❌ Tool execution error:', error)
-
-    // Handle MCP errors
     if (error instanceof MCPError) {
       return res.status(400).json(error.toJSON())
     }
-
-    // Handle unknown errors
     res.status(500).json({
-      error: {
-        code: 9001,
-        message: error.message || 'Tool execution failed',
-        details: error,
+      error: { code: 9001, message: error.message || 'Tool execution failed' }
+    })
+  }
+})
+
+/**
+ * POST /api/tools/sol_transfer
+ * Build Solana SOL transfer transaction
+ */
+app.post('/api/tools/sol_transfer', async (req: Request, res: Response) => {
+  try {
+    const { intent } = req.body
+
+    if (!intent) {
+      return res.status(400).json({
+        error: { code: 1004, message: 'Missing intent parameter' }
+      })
+    }
+
+    console.log('\n=== MCP Tool Call: sol_transfer ===')
+    console.log('Intent:', JSON.stringify(intent, null, 2))
+
+    const transactionData = await buildSolanaTransfer(intent)
+    
+    res.json({
+      action: 'TRANSACTION',
+      params: transactionData,
+      meta: {
+        description: `Transfer ${intent.amount} SOL to ${intent.recipient}`,
+        intent,
       }
+    })
+  } catch (error: any) {
+    console.error('\n❌ Tool execution error:', error)
+    if (error instanceof MCPError) {
+      return res.status(400).json(error.toJSON())
+    }
+    res.status(500).json({
+      error: { code: 9001, message: error.message || 'Tool execution failed' }
+    })
+  }
+})
+
+/**
+ * POST /api/tools/zeta_transfer
+ * Build ZetaChain ZETA transfer transaction
+ */
+app.post('/api/tools/zeta_transfer', async (req: Request, res: Response) => {
+  try {
+    const { intent } = req.body
+
+    if (!intent) {
+      return res.status(400).json({
+        error: { code: 1004, message: 'Missing intent parameter' }
+      })
+    }
+
+    console.log('\n=== MCP Tool Call: zeta_transfer ===')
+    console.log('Intent:', JSON.stringify(intent, null, 2))
+
+    const transactionData = await buildZetaTransfer(intent)
+    
+    res.json({
+      action: 'TRANSACTION',
+      params: transactionData,
+      meta: {
+        description: `Transfer ${intent.amount} ZETA on ZetaChain to ${intent.recipient}`,
+        intent,
+      }
+    })
+  } catch (error: any) {
+    console.error('\n❌ Tool execution error:', error)
+    if (error instanceof MCPError) {
+      return res.status(400).json(error.toJSON())
+    }
+    res.status(500).json({
+      error: { code: 9001, message: error.message || 'Tool execution failed' }
+    })
+  }
+})
+
+/**
+ * POST /api/tools/zeta_cross_chain_transfer
+ * Build ZetaChain to BSC cross-chain transfer transaction
+ */
+app.post('/api/tools/zeta_cross_chain_transfer', async (req: Request, res: Response) => {
+  try {
+    const { intent } = req.body
+
+    if (!intent) {
+      return res.status(400).json({
+        error: { code: 1004, message: 'Missing intent parameter' }
+      })
+    }
+
+    console.log('\n=== MCP Tool Call: zeta_cross_chain_transfer ===')
+    console.log('Intent:', JSON.stringify(intent, null, 2))
+
+    const transactionData = await buildZetaCrossChainTransfer(intent)
+    
+    res.json({
+      action: 'TRANSACTION',
+      params: transactionData,
+      meta: {
+        description: `Cross-chain transfer ${intent.amount} ZETA from ZetaChain to ${intent.toChain} (${intent.recipient})`,
+        intent,
+      }
+    })
+  } catch (error: any) {
+    console.error('\n❌ Tool execution error:', error)
+    if (error instanceof MCPError) {
+      return res.status(400).json(error.toJSON())
+    }
+    res.status(500).json({
+      error: { code: 9001, message: error.message || 'Tool execution failed' }
     })
   }
 })
@@ -144,12 +210,18 @@ app.listen(PORT, () => {
 ╚════════════════════════════════════════╝
 
 📦 Available Tools:
-  - build_transaction
+  - evm_transfer (EVM chains native token transfer)
+  - sol_transfer (Solana SOL transfer)
+  - zeta_transfer (ZetaChain ZETA transfer)
+  - zeta_cross_chain_transfer (ZetaChain -> BSC)
 
 🔌 Endpoints:
   - GET  /health
   - GET  /api/tools (list tools)
-  - POST /api/tools/build_transaction
+  - POST /api/tools/evm_transfer
+  - POST /api/tools/sol_transfer
+  - POST /api/tools/zeta_transfer
+  - POST /api/tools/zeta_cross_chain_transfer
 
 Note: This is a pure MCP toolbox.
       LLM orchestration happens in the Host (Next.js API).

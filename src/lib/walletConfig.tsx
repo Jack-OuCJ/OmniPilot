@@ -13,9 +13,7 @@ import { http, createConfig } from 'wagmi'
 import { mainnet, sepolia, bsc, bscTestnet } from 'wagmi/chains'
 import { defineChain, Chain as ViemChain } from 'viem'
 import { injected, walletConnect } from 'wagmi/connectors'
-
-// Get network environment from env
-const isMainnet = process.env.NEXT_PUBLIC_NETWORK_ENV === 'mainnet'
+import { ZETACHAIN_RPC, BLOCK_EXPLORERS } from './rpcConfig'
 
 /**
  * ZetaChain Mainnet configuration
@@ -30,13 +28,13 @@ export const zetachainMainnet = defineChain({
   },
   rpcUrls: {
     default: {
-      http: ['https://zetachain-evm.blockpi.network/v1/rpc/public'],
+      http: [ZETACHAIN_RPC.mainnet],
     },
   },
   blockExplorers: {
     default: {
       name: 'ZetaScan',
-      url: 'https://zetascan.com',
+      url: BLOCK_EXPLORERS.zetachain.mainnet,
     },
   },
   testnet: false,
@@ -48,6 +46,32 @@ export const zetachainMainnet = defineChain({
 export const zetachainTestnet = defineChain({
   id: 7001,
   name: 'ZetaChain Athens Testnet',
+  nativeCurrency: {
+    name: 'ZETA',
+    symbol: 'ZETA',
+    decimals: 18,
+  },
+  rpcUrls: {
+    default: {
+      http: [ZETACHAIN_RPC.testnet],
+    },
+  },
+  blockExplorers: {
+    default: {
+      name: 'ZetaScan Testnet',
+      url: BLOCK_EXPLORERS.zetachain.testnet,
+    },
+  },
+  testnet: true,
+})
+
+/**
+ * Export both ZetaChain configurations for direct access
+ */
+export const zetachain = zetachainMainnet // Default to mainnet, but both are available
+
+/**
+ * Get chains based on network environment
   nativeCurrency: {
     name: 'ZETA',
     symbol: 'ZETA',
@@ -68,30 +92,18 @@ export const zetachainTestnet = defineChain({
 })
 
 /**
- * Get chains based on network environment
- * Mainnet: ETH, BSC, ZetaChain
- * Testnet: Sepolia, BSC Testnet, ZetaChain Athens
+ * All supported chains - includes both mainnet and testnet
  */
-export const getChains = (): readonly [ViemChain, ...ViemChain[]] => {
-  if (isMainnet) {
-    // Mainnet configuration
-    return [mainnet, bsc, zetachainMainnet]
-  } else {
-    // Testnet configuration
-    return [sepolia, bscTestnet, zetachainTestnet]
-  }
-}
+export const allChains = [mainnet, sepolia, bsc, bscTestnet, zetachainMainnet, zetachainTestnet] as const
 
 /**
  * Wagmi configuration with multi-chain EVM support
+ * Supports all chains (mainnet and testnet)
  */
 export const wagmiConfig = createConfig({
-  chains: getChains(),
+  chains: allChains,
   connectors: [
     injected(), // MetaMask, Coinbase Wallet, etc.
-    walletConnect({
-      projectId: process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID || 'YOUR_PROJECT_ID',
-    }),
   ],
   transports: {
     [mainnet.id]: http(),

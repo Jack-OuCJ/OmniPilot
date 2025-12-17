@@ -21,8 +21,10 @@ export default function Home() {
           </div>
         </div>
       </div>
-      <div className="flex-1 overflow-hidden">
-        <SimpleChat />
+      <div className="flex-1 overflow-hidden flex items-center justify-center bg-gray-50">
+        <div className="w-[60%] h-full">
+          <SimpleChat />
+        </div>
       </div>
     </main>
   )

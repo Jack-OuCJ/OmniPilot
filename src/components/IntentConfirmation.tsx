@@ -126,7 +126,7 @@ export default function IntentConfirmation({
               Advanced Details
             </summary>
             <div className="px-3 pb-2 space-y-2 text-xs">
-              {'chainId' in payload ? (
+              {payload && 'chainId' in payload ? (
                 <>
                   <div className="flex justify-between">
                     <span className="text-gray-500">Chain ID:</span>
@@ -151,11 +151,11 @@ export default function IntentConfirmation({
                 <>
                   <div className="flex justify-between">
                     <span className="text-gray-500">Cluster:</span>
-                    <span className="font-mono text-gray-900">{payload.cluster}</span>
+                    <span className="font-mono text-gray-900">{payload?.cluster || 'N/A'}</span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-gray-500">Instructions:</span>
-                    <span className="font-mono text-gray-900">{payload.instructions.length}</span>
+                    <span className="font-mono text-gray-900">{payload?.instructions?.length || 0}</span>
                   </div>
                 </>
               )}

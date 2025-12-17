@@ -7,7 +7,7 @@ import { Intent, Chain } from '../types/intent'
 import type { WalletClient } from 'viem'
 import { zetaChainCrossChainTransfer } from './zetachain'
 import { parseEther, isAddress, createPublicClient, http } from 'viem'
-import { zetachain } from './rainbowKitConfig'
+import { zetachain } from './walletConfig'
 
 /**
  * Execute on-chain operations
@@ -19,15 +19,16 @@ export async function executeIntent(
 ): Promise<string> {
   console.log('Executing intent:', intent)
 
-  // Cross-chain transfer: ZetaChain -> BSC
+  // Cross-chain transfer: ZetaChain -> BSC (mainnet or testnet)
   if (intent.action === 'cross_chain_transfer' && 
-      intent.fromChain === 'zetachain' && 
-      intent.toChain === 'bsc') {
+      (intent.fromChain === 'zetachain' || intent.fromChain === 'zetachain-testnet') && 
+      (intent.toChain === 'bsc' || intent.toChain === 'bsc-testnet')) {
     return await zetaChainCrossChainTransfer(intent, walletClient, switchChain)
   }
 
-  // On-chain transfer: ZETA transfer on ZetaChain
-  if (intent.action === 'transfer' && intent.fromChain === 'zetachain') {
+  // On-chain transfer: ZETA transfer on ZetaChain (mainnet or testnet)
+  if (intent.action === 'transfer' && 
+      (intent.fromChain === 'zetachain' || intent.fromChain === 'zetachain-testnet')) {
     return await handleZetaTransfer(intent, walletClient, switchChain)
   }
 

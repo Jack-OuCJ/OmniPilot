@@ -54,21 +54,22 @@ export function useUnifiedWallet(): UnifiedWalletState {
   const isEvmConnected = evmConnected && !!evmAddress
   const isSolanaConnected = solanaConnected && !!solanaAddress
   
-  // Priority: EVM first, then Solana
-  const address = isEvmConnected ? evmAddress : isSolanaConnected ? solanaAddress : null
+  // Determine active wallet - if both connected, Solana takes priority for display
+  // (This shouldn't happen normally, but handle it gracefully)
+  const address = isSolanaConnected ? solanaAddress : isEvmConnected ? evmAddress : null
   const isConnected = isEvmConnected || isSolanaConnected
-  const chainType: ChainType | null = isEvmConnected ? 'evm' : isSolanaConnected ? 'solana' : null
+  const chainType: ChainType | null = isSolanaConnected ? 'solana' : isEvmConnected ? 'evm' : null
   
   // Format address for display (shorten)
   const displayAddress = address 
     ? `${address.slice(0, 6)}...${address.slice(-4)}`
     : null
   
-  // Display chain info
-  const displayChain = isEvmConnected 
-    ? evmChain?.name || 'EVM'
-    : isSolanaConnected 
+  // Display chain info - prioritize Solana if connected
+  const displayChain = isSolanaConnected
     ? 'Solana'
+    : isEvmConnected 
+    ? evmChain?.name || 'EVM'
     : null
   
   return {

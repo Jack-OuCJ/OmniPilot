@@ -14,6 +14,7 @@ import { useState, type ReactNode } from 'react'
 import { WagmiProvider } from 'wagmi'
 import { wagmiConfig } from '@/lib/walletConfig'
 import { SolanaWalletProvider } from '@/contexts/SolanaWalletContext'
+import { SolanaProvider } from '@/components/SolanaProvider'
 
 export function Providers(props: { children: ReactNode }) {
   const [queryClient] = useState(() => new QueryClient())
@@ -21,9 +22,11 @@ export function Providers(props: { children: ReactNode }) {
   return (
     <WagmiProvider config={wagmiConfig}>
       <QueryClientProvider client={queryClient}>
-        <SolanaWalletProvider>
-          {props.children}
-        </SolanaWalletProvider>
+        <SolanaProvider>
+          <SolanaWalletProvider>
+            {props.children}
+          </SolanaWalletProvider>
+        </SolanaProvider>
       </QueryClientProvider>
     </WagmiProvider>
   )

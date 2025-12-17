@@ -1,45 +1,37 @@
 /**
  * OmniPilot - Transaction Executor Hook
  * Handles transaction signing and broadcasting for both EVM and Solana
+ * Updated to work with MCP architecture (receives pre-built transaction data)
  */
 
 import { useState } from 'react'
 import { useWalletClient, useSwitchChain, useAccount } from 'wagmi'
 import { useSolanaWallet } from '@/contexts/SolanaWalletContext'
-import { Connection, Transaction, SystemProgram, PublicKey } from '@solana/web3.js'
+import { Connection, Transaction, SystemProgram, PublicKey, LAMPORTS_PER_SOL } from '@solana/web3.js'
+import { SOLANA_RPC } from '@/lib/rpcConfig'
 
-// EVM transaction
-export interface EVMUnsignedTransaction {
-  chainId: number
-  to: string
-  data: string
-  value: string
+// MCP Transaction Response - standardized format from MCP Server
+export interface MCPTransactionParams {
+  // EVM transaction fields
+  to?: string
+  data?: string
+  value?: string
+  chainId?: number
   gasLimit?: string
+  
+  // Solana transaction fields
+  type?: 'SOLANA_TRANSFER'
+  recipient?: string
+  amount?: string
+  decimals?: number
 }
 
-// Solana transaction
-export interface SolanaUnsignedTransaction {
-  cluster: 'mainnet-beta' | 'testnet' | 'devnet'
-  instructions: Array<{
-    programId: string
-    keys: Array<{
-      pubkey: string
-      isSigner: boolean
-      isWritable: boolean
-    }>
-    data: string
-  }>
-}
-
-export type UnsignedTransaction = EVMUnsignedTransaction | SolanaUnsignedTransaction
-
-export interface TransactionRequest {
-  action: 'SIGN_REQUEST'
-  payload: UnsignedTransaction
+export interface MCPTransactionResponse {
+  action: 'TRANSACTION'
+  params: MCPTransactionParams
   meta: {
     description: string
     intent: any
-    chainType: 'evm' | 'solana'
   }
 }
 
@@ -57,21 +49,40 @@ export function useTxExecutor() {
   const { switchChainAsync } = useSwitchChain()
   
   // Solana hooks
-  const { signAndSendTransaction: solanaSendTx, address: solanaAddress } = useSolanaWallet()
+  const { signAndSendTransaction: solanaSendTx, address: solanaAddress, connection: solanaConnection } = useSolanaWallet()
   
   const [isExecuting, setIsExecuting] = useState(false)
 
   /**
-   * Execute EVM transaction
+   * Execute MCP transaction (universal handler)
+   * This is the main function that frontend calls - it works with any MCP transaction
    */
-  const executeEVMTransaction = async (
-    payload: EVMUnsignedTransaction
+  const executeMcpTransaction = async (
+    mcpResponse: MCPTransactionResponse
+  ): Promise<ExecutionResult> => {
+    const { params } = mcpResponse
+
+    // Detect transaction type
+    if (params.type === 'SOLANA_TRANSFER') {
+      return executeSolanaTransfer(params)
+    } else if (params.to && params.chainId !== undefined) {
+      return executeEvmTransaction(params)
+    } else {
+      throw new Error('Unknown transaction type in MCP response')
+    }
+  }
+
+  /**
+   * Execute EVM transaction (uses sendTransaction - no ABI needed)
+   */
+  const executeEvmTransaction = async (
+    params: MCPTransactionParams
   ): Promise<ExecutionResult> => {
     if (!walletClient || !evmAddress) {
       throw new Error('EVM wallet not connected')
     }
 
-    const { chainId, to, data, value, gasLimit } = payload
+    const { chainId, to, data, value, gasLimit } = params
 
     console.log('🔐 Executing EVM transaction')
 
@@ -81,7 +92,7 @@ export function useTxExecutor() {
       console.log(`🔄 Switching network from ${currentChainId} to ${chainId}...`)
       
       try {
-        await switchChainAsync({ chainId })
+        await switchChainAsync({ chainId: chainId! })
         await new Promise(resolve => setTimeout(resolve, 1500))
         console.log('✅ Network switched successfully')
       } catch (switchError: any) {
@@ -89,12 +100,13 @@ export function useTxExecutor() {
       }
     }
 
-    // Prepare transaction
+    // Prepare transaction - using sendTransaction (not writeContract)
+    // Frontend doesn't need to know ABI, just sends the pre-encoded data
     const txParams: any = {
       account: evmAddress,
       to: to as `0x${string}`,
       data: data as `0x${string}`,
-      value: BigInt(value),
+      value: BigInt(value || '0'),
       chain: walletClient.chain,
     }
 
@@ -116,112 +128,123 @@ export function useTxExecutor() {
   }
 
   /**
-   * Execute Solana transaction
+   * Execute Solana SOL transfer
    */
-  const executeSolanaTransaction = async (
-    payload: SolanaUnsignedTransaction
+  const executeSolanaTransfer = async (
+    params: MCPTransactionParams
   ): Promise<ExecutionResult> => {
     if (!solanaAddress) {
       throw new Error('Solana wallet not connected')
     }
 
-    console.log('🔐 Executing Solana transaction')
+    console.log('🔐 Executing Solana transfer')
 
-    // Get RPC endpoint
-    const rpcEndpoint = payload.cluster === 'mainnet-beta'
-      ? 'https://api.mainnet-beta.solana.com'
-      : payload.cluster === 'testnet'
-      ? 'https://api.testnet.solana.com'
-      : 'https://api.devnet.solana.com'
+    const { recipient, amount, decimals = 9 } = params
 
-    const connection = new Connection(rpcEndpoint, 'confirmed')
-
-    // Build transaction
-    const transaction = new Transaction()
-    
-    for (const ix of payload.instructions) {
-      const keys = ix.keys.map(k => ({
-        pubkey: new PublicKey(k.pubkey),
-        isSigner: k.isSigner,
-        isWritable: k.isWritable,
-      }))
-      
-      transaction.add({
-        programId: new PublicKey(ix.programId),
-        keys,
-        data: Buffer.from(ix.data, 'base64'),
-      })
+    if (!recipient || !amount) {
+      throw new Error('Missing recipient or amount for Solana transfer')
     }
 
-    // Get recent blockhash
-    const { blockhash } = await connection.getLatestBlockhash()
-    transaction.recentBlockhash = blockhash
-    transaction.feePayer = new PublicKey(solanaAddress)
+    try {
+      console.log('🔐 Building Solana transfer transaction')
 
-    console.log('📝 Requesting signature from Solana wallet...')
+      // Use the connection from the wallet adapter context
+      if (!solanaConnection) {
+        throw new Error('Solana connection not available')
+      }
 
-    // Sign and send via Wallet Standard
-    const signature = await solanaSendTx(transaction, connection)
-    
-    console.log('✅ Solana transaction signed and sent:', signature)
+      // Build transfer transaction
+      const transaction = new Transaction().add(
+        SystemProgram.transfer({
+          fromPubkey: new PublicKey(solanaAddress),
+          toPubkey: new PublicKey(recipient),
+          lamports: Math.floor(parseFloat(amount) * Math.pow(10, decimals)),
+        })
+      )
 
-    return {
-      success: true,
-      txHash: signature,
+      // Get recent blockhash from the wallet's connection
+      console.log('🔗 Fetching latest blockhash...')
+      const { blockhash, lastValidBlockHeight } = await solanaConnection.getLatestBlockhash('finalized')
+      transaction.recentBlockhash = blockhash
+      transaction.feePayer = new PublicKey(solanaAddress)
+      transaction.lastValidBlockHeight = lastValidBlockHeight
+
+      console.log('📝 Requesting signature from Solana wallet...')
+
+      // Sign and send using Solana wallet (this uses the wallet adapter's connection)
+      const signature = await solanaSendTx(transaction, solanaConnection)
+
+      console.log('✅ Solana transaction sent. Signature:', signature)
+      console.log(`🔗 View on explorer: https://explorer.solana.com/tx/${signature}`)
+
+      return {
+        success: true,
+        txHash: signature,
+      }
+    } catch (error: any) {
+      console.error('❌ Solana transaction failed:', error)
+      throw new Error(`Solana transaction failed: ${error.message || 'Unknown error'}`)
     }
   }
 
   /**
-   * Execute transaction from MCP Server response
-   * Automatically detects and handles EVM or Solana transactions
+   * Legacy function - kept for backward compatibility
+   */
+  const executeEVMTransaction = executeEvmTransaction
+
+  /**
+   * Legacy function - kept for backward compatibility
+   */
+  const executeSolanaTransaction = async (payload: any) => {
+    return executeSolanaTransfer({
+      type: 'SOLANA_TRANSFER',
+      recipient: payload.recipient,
+      amount: payload.amount,
+      decimals: payload.decimals || 9,
+    })
+  }
+  /**
+   * Main execution function with error handling
+   * This wraps executeMcpTransaction with loading state and error handling
    */
   const executeTransaction = async (
-    transactionRequest: TransactionRequest
+    mcpResponse: MCPTransactionResponse
   ): Promise<ExecutionResult> => {
     setIsExecuting(true)
 
     try {
-      const { payload, meta } = transactionRequest
-      const chainType = meta.chainType
+      console.log(`🔐 Executing transaction:`, mcpResponse.meta.description)
 
-      console.log(`🔐 Executing ${chainType.toUpperCase()} transaction:`, meta.description)
-
-      if (chainType === 'evm') {
-        return await executeEVMTransaction(payload as EVMUnsignedTransaction)
-      } else if (chainType === 'solana') {
-        return await executeSolanaTransaction(payload as SolanaUnsignedTransaction)
-      } else {
-        throw new Error(`Unsupported chain type: ${chainType}`)
-      }
+      const result = await executeMcpTransaction(mcpResponse)
+      
+      setIsExecuting(false)
+      return result
 
     } catch (error: any) {
       console.error('❌ Transaction execution failed:', error)
 
-      // Parse error message
-      let errorMessage = error.message || 'Unknown error'
-      let errorCode = 0
+      setIsExecuting(false)
 
-      // User rejected transaction
+      // Parse error message
+      let errorMessage = error.message || 'Transaction failed'
+      let errorCode = error.code
+
+      // User rejected
       if (error.message?.includes('User rejected') || 
-          error.message?.includes('User denied') ||
+          error.message?.includes('user rejected') ||
           error.code === 4001) {
-        errorMessage = 'Transaction rejected by user'
+        errorMessage = 'User rejected the transaction'
         errorCode = 4001
       }
       // Insufficient funds
       else if (error.message?.includes('insufficient funds')) {
-        errorMessage = 'Insufficient balance for transaction'
+        errorMessage = 'Insufficient funds for transaction'
         errorCode = 4002
       }
       // Network error
-      else if (error.message?.includes('network') || error.message?.includes('Failed to switch')) {
-        errorMessage = error.message
-        errorCode = 4003
-      }
-      // Gas estimation failed
-      else if (error.message?.includes('gas')) {
-        errorMessage = `Gas estimation failed: ${error.message}`
-        errorCode = 4004
+      else if (error.message?.includes('network') || error.message?.includes('RPC')) {
+        errorMessage = 'Network error, please try again'
+        errorCode = 5001
       }
 
       return {
@@ -229,14 +252,20 @@ export function useTxExecutor() {
         error: errorMessage,
         errorCode,
       }
-
-    } finally {
-      setIsExecuting(false)
     }
   }
 
   return {
     executeTransaction,
+    executeMcpTransaction,
     isExecuting,
+    
+    // Direct access functions (for advanced usage)
+    executeEvmTransaction,
+    executeSolanaTransfer,
+    
+    // Legacy support
+    executeEVMTransaction,
+    executeSolanaTransaction,
   }
 }

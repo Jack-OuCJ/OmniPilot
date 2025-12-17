@@ -12,6 +12,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import OpenAI from 'openai'
 import { Intent } from '@/types/intent'
+import { SYSTEM_PROMPT, buildUserPrompt } from '@/config/prompts'
 
 const MCP_SERVER_URL = process.env.MCP_SERVER_URL || 'http://localhost:3001'
 
@@ -38,44 +39,6 @@ async function discoverMCPTools() {
     console.error('⚠️ Failed to discover MCP tools:', error)
     return []
   }
-}
-
-// System prompt for intent parsing
-const SYSTEM_PROMPT = `You are a professional blockchain intent parser assistant. Your task is to convert user's natural language requests into structured JSON format.
-
-Supported intent types:
-1. transfer: On-chain transfer on ZetaChain (sending ZETA on ZetaChain)
-2. cross_chain_transfer: Cross-chain transfer (from ZetaChain to BSC)
-
-Supported chains:
-- zetachain (ZetaChain, Zeta)
-- bsc (BSC, Binance Smart Chain)
-
-Important rules:
-1. If user sends ZETA to another address on ZetaChain, use action: "transfer", both fromChain and toChain are "zetachain"
-2. If user says "cross-chain to BSC", "send to BSC", "transfer from ZetaChain to BSC", use action: "cross_chain_transfer", fromChain: "zetachain", toChain: "bsc"
-3. Only supports ZETA token, no other tokens supported
-4. If user mentions other tokens or chains, return error
-
-Please analyze user's intent and return JSON in the following format:
-{
-  "action": "intent type",
-  "fromChain": "source chain (if needed)",
-  "toChain": "target chain (if needed)",
-  "fromToken": "ZETA",
-  "toToken": "ZETA",
-  "amount": "amount (if needed)",
-  "recipient": "recipient address (if needed)"
-}
-
-Return only JSON, no other text.`
-
-function buildUserPrompt(userInput: string, currentChain?: string): string {
-  let prompt = `User input: ${userInput}`
-  if (currentChain) {
-    prompt += `\nUser's current chain: ${currentChain}`
-  }
-  return prompt
 }
 
 /**
@@ -118,17 +81,44 @@ async function parseIntentWithLLM(userInput: string, currentChain?: string): Pro
 
 /**
  * Call MCP Server tool to build transaction
+ * Routes to the appropriate tool based on intent
  */
-async function callMCPTool(toolName: string, params: any) {
+async function callMCPTool(intent: Intent) {
+  // Determine which MCP tool to call based on intent
+  let toolName: string
+  
+  // Detect chain type
+  const fromChain = intent.fromChain?.toLowerCase()
+  const toChain = intent.toChain?.toLowerCase()
+  const action = intent.action
+
+  console.log(`\n🔍 Routing intent:`, { action, fromChain, toChain })
+
+  // Route to appropriate tool
+  if (action === 'cross_chain_transfer' && fromChain === 'zetachain' && toChain === 'bsc') {
+    // ZetaChain cross-chain transfer
+    toolName = 'zeta_cross_chain_transfer'
+  } else if (action === 'transfer' && fromChain === 'zetachain') {
+    // ZetaChain native transfer
+    toolName = 'zeta_transfer'
+  } else if (action === 'transfer' && fromChain === 'solana') {
+    // Solana SOL transfer
+    toolName = 'sol_transfer'
+  } else if (action === 'transfer' && fromChain) {
+    // EVM chain transfer (ethereum, bsc, polygon, etc.)
+    toolName = 'evm_transfer'
+  } else {
+    throw new Error(`Cannot determine MCP tool for action: ${action}, chain: ${fromChain} -> ${toChain}`)
+  }
+
   console.log(`🔧 Calling MCP tool: ${toolName}`)
-  console.log('Parameters:', JSON.stringify(params, null, 2))
 
   const response = await fetch(`${MCP_SERVER_URL}/api/tools/${toolName}`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify(params),
+    body: JSON.stringify({ intent }),
   })
 
   if (!response.ok) {
@@ -166,7 +156,7 @@ export async function POST(request: NextRequest) {
 
     // Step 2: Call MCP tool to build transaction (Hands execute)
     console.log('\n--- Step 2: Call MCP Tool ---')
-    const transactionRequest = await callMCPTool('build_transaction', { intent })
+    const transactionRequest = await callMCPTool(intent)
     console.log('Transaction request:', JSON.stringify(transactionRequest, null, 2))
 
     // Step 3: LLM could do post-processing here if needed
