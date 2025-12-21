@@ -12,6 +12,7 @@ import { useAccount, useSwitchChain, useChainId, useDisconnect } from 'wagmi'
 import { mainnet, sepolia, bsc, bscTestnet } from 'wagmi/chains'
 import { zetachainMainnet, zetachainTestnet } from '@/lib/walletConfig'
 import { useSolanaWallet } from '@/contexts/SolanaWalletContext'
+import Image from 'next/image'
 
 interface NetworkSelectorModalProps {
   isOpen: boolean
@@ -24,7 +25,7 @@ const NETWORKS = [
   {
     id: mainnet.id,
     name: 'Ethereum',
-    icon: '⟠',
+    icon: '/icons/ethereum-eth-logo.svg',
     chain: mainnet,
     type: 'evm' as const,
   },
@@ -32,7 +33,7 @@ const NETWORKS = [
   {
     id: sepolia.id,
     name: 'Sepolia',
-    icon: '⟠',
+    icon: '/icons/ethereum-eth-logo.svg',
     chain: sepolia,
     type: 'evm' as const,
   },
@@ -40,7 +41,7 @@ const NETWORKS = [
   {
     id: 'solana' as any,
     name: 'Solana',
-    icon: '◎',
+    icon: '/icons/solana-sol-logo.svg',
     chain: null,
     type: 'solana' as const,
   },
@@ -48,7 +49,7 @@ const NETWORKS = [
   {
     id: bsc.id,
     name: 'BNB Chain',
-    icon: '🔶',
+    icon: '/icons/bnb-bnb-logo.svg',
     chain: bsc,
     type: 'evm' as const,
   },
@@ -56,7 +57,7 @@ const NETWORKS = [
   {
     id: bscTestnet.id,
     name: 'BSC Testnet',
-    icon: '🔶',
+    icon: '/icons/bnb-bnb-logo.svg',
     chain: bscTestnet,
     type: 'evm' as const,
   },
@@ -64,7 +65,7 @@ const NETWORKS = [
   {
     id: zetachainMainnet.id,
     name: 'ZetaChain',
-    icon: '⚡',
+    icon: '/icons/zeta-chain-logo.png',
     chain: zetachainMainnet,
     type: 'evm' as const,
   },
@@ -72,7 +73,7 @@ const NETWORKS = [
   {
     id: zetachainTestnet.id,
     name: 'ZetaChain Testnet',
-    icon: '⚡',
+    icon: '/icons/zeta-chain-logo.png',
     chain: zetachainTestnet,
     type: 'evm' as const,
   },
@@ -184,8 +185,9 @@ export default function NetworkSelectorModal({
         </div>
 
         {/* Network List */}
-        <div ref={scrollContainerRef} className="px-3 py-2.5 max-h-80 overflow-y-auto">
-          {NETWORKS.map((network) => {
+        <div className="px-3 pb-3 rounded-b-2xl overflow-hidden">
+          <div ref={scrollContainerRef} className="max-h-80 overflow-y-auto pr-1 pt-2.5 pb-1">
+            {NETWORKS.map((network) => {
             // Determine if this network is currently connected
             // Only one type of wallet (EVM or Solana) can be active at a time
             const isCurrentNetwork = network.type === 'evm' 
@@ -209,8 +211,15 @@ export default function NetworkSelectorModal({
                 `}
               >
                 <div className="flex items-center gap-2.5">
-                  <div className="w-8 h-8 flex items-center justify-center text-xl">
-                    {network.icon}
+                  <div className="w-8 h-8 flex items-center justify-center">
+                    <Image 
+                      src={network.icon} 
+                      alt={network.name}
+                      width={32}
+                      height={32}
+                      className="rounded-full object-contain"
+                      style={{ maxWidth: '100%', maxHeight: '100%' }}
+                    />
                   </div>
                   <span className="text-sm font-medium text-gray-900 dark:text-white">
                     {network.name}
@@ -228,6 +237,7 @@ export default function NetworkSelectorModal({
               </button>
             )
           })}
+          </div>
         </div>
       </div>
     </div>

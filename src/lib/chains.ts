@@ -6,7 +6,18 @@
  */
 
 import { Chain } from '../types/intent'
-import { ETHEREUM_RPC, BSC_RPC, ZETACHAIN_RPC, SOLANA_RPC, BLOCK_EXPLORERS } from './rpcConfig'
+import { 
+  ETHEREUM_RPC, 
+  BSC_RPC, 
+  POLYGON_RPC,
+  ARBITRUM_RPC,
+  OPTIMISM_RPC,
+  AVALANCHE_RPC,
+  BASE_RPC,
+  ZETACHAIN_RPC, 
+  SOLANA_RPC, 
+  BLOCK_EXPLORERS 
+} from './rpcConfig'
 
 export interface ChainConfig {
   chainId: string
@@ -77,8 +88,8 @@ export const ALL_CHAIN_CONFIGS: Record<Chain, ChainConfig> = {
       symbol: 'MATIC',
       decimals: 18,
     },
-    rpcUrls: ['https://polygon-rpc.com'],
-    blockExplorerUrls: ['https://polygonscan.com'],
+    rpcUrls: [POLYGON_RPC.mainnet],
+    blockExplorerUrls: [BLOCK_EXPLORERS.polygon.mainnet],
   },
   arbitrum: {
     chainId: '0xa4b1', // 42161
@@ -88,8 +99,8 @@ export const ALL_CHAIN_CONFIGS: Record<Chain, ChainConfig> = {
       symbol: 'ETH',
       decimals: 18,
     },
-    rpcUrls: ['https://arb1.arbitrum.io/rpc'],
-    blockExplorerUrls: ['https://arbiscan.io'],
+    rpcUrls: [ARBITRUM_RPC.mainnet],
+    blockExplorerUrls: [BLOCK_EXPLORERS.arbitrum.mainnet],
   },
   optimism: {
     chainId: '0xa', // 10
@@ -99,8 +110,8 @@ export const ALL_CHAIN_CONFIGS: Record<Chain, ChainConfig> = {
       symbol: 'ETH',
       decimals: 18,
     },
-    rpcUrls: ['https://mainnet.optimism.io'],
-    blockExplorerUrls: ['https://optimistic.etherscan.io'],
+    rpcUrls: [OPTIMISM_RPC.mainnet],
+    blockExplorerUrls: [BLOCK_EXPLORERS.optimism.mainnet],
   },
   avalanche: {
     chainId: '0xa86a', // 43114
@@ -110,8 +121,8 @@ export const ALL_CHAIN_CONFIGS: Record<Chain, ChainConfig> = {
       symbol: 'AVAX',
       decimals: 18,
     },
-    rpcUrls: ['https://api.avax.network/ext/bc/C/rpc'],
-    blockExplorerUrls: ['https://snowtrace.io'],
+    rpcUrls: [AVALANCHE_RPC.mainnet],
+    blockExplorerUrls: [BLOCK_EXPLORERS.avalanche.mainnet],
   },
   base: {
     chainId: '0x2105', // 8453
@@ -121,8 +132,8 @@ export const ALL_CHAIN_CONFIGS: Record<Chain, ChainConfig> = {
       symbol: 'ETH',
       decimals: 18,
     },
-    rpcUrls: ['https://mainnet.base.org'],
-    blockExplorerUrls: ['https://basescan.org'],
+    rpcUrls: [BASE_RPC.mainnet],
+    blockExplorerUrls: [BLOCK_EXPLORERS.base.mainnet],
   },
   zetachain: {
     chainId: '0x1b58', // 7000
@@ -229,5 +240,26 @@ export function getChainDisplayName(chain: Chain): string {
     return chain.toUpperCase()
   }
   return config.chainName
+}
+
+/**
+ * Get block explorer transaction URL
+ */
+export function getExplorerTxUrl(chain: Chain, txHash: string): string {
+  const config = CHAIN_CONFIGS[chain]
+  if (!config || !config.blockExplorerUrls || config.blockExplorerUrls.length === 0) {
+    console.warn(`Block explorer not found for chain: ${chain}`)
+    return '#'
+  }
+  
+  const explorerUrl = config.blockExplorerUrls[0]
+  
+  // Solana uses different URL format
+  if (chain === 'solana') {
+    return `${explorerUrl}/tx/${txHash}`
+  }
+  
+  // EVM chains use /tx/ format
+  return `${explorerUrl}/tx/${txHash}`
 }
 

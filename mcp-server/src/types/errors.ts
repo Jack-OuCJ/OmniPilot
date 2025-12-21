@@ -8,6 +8,7 @@ export enum ErrorCode {
   INTENT_INVALID_FORMAT = 1002,
   INTENT_UNSUPPORTED_ACTION = 1003,
   INTENT_MISSING_PARAMS = 1004,
+  INTENT_INVALID = 1005,
   
   // LLM errors (2xxx)
   LLM_API_ERROR = 2001,
@@ -23,6 +24,9 @@ export enum ErrorCode {
   TX_INVALID_AMOUNT = 3004,
   TX_UNSUPPORTED_TOKEN = 3005,
   TX_UNSUPPORTED_OPERATION = 3006,
+  
+  // Feature support errors (4xxx)
+  FEATURE_NOT_SUPPORTED = 4001,
   
   // System errors (9xxx)
   INTERNAL_ERROR = 9001,
@@ -47,6 +51,20 @@ export class MCPError extends Error {
         details: this.details,
       }
     }
+  }
+}
+
+export class ValidationError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'ValidationError'
+  }
+}
+
+export class UnsupportedChainError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'UnsupportedChainError'
   }
 }
 

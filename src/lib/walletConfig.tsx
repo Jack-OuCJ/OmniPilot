@@ -71,27 +71,6 @@ export const zetachainTestnet = defineChain({
 export const zetachain = zetachainMainnet // Default to mainnet, but both are available
 
 /**
- * Get chains based on network environment
-  nativeCurrency: {
-    name: 'ZETA',
-    symbol: 'ZETA',
-    decimals: 18,
-  },
-  rpcUrls: {
-    default: {
-      http: ['https://zetachain-athens-evm.blockpi.network/v1/rpc/public'],
-    },
-  },
-  blockExplorers: {
-    default: {
-      name: 'ZetaScan Testnet',
-      url: 'https://athens.explorer.zetachain.com',
-    },
-  },
-  testnet: true,
-})
-
-/**
  * All supported chains - includes both mainnet and testnet
  */
 export const allChains = [mainnet, sepolia, bsc, bscTestnet, zetachainMainnet, zetachainTestnet] as const

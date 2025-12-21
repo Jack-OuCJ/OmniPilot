@@ -3,6 +3,8 @@
  * Centralized RPC endpoints for all supported chains
  */
 
+import { RPC_URLS } from './rpc'
+
 export interface ChainConfig {
   chainId: number
   chainName: string
@@ -15,46 +17,9 @@ export interface ChainConfig {
 }
 
 /**
- * RPC Configuration
+ * Re-export RPC_URLS for backward compatibility
  */
-export const RPC_URLS = {
-  ethereum: {
-    mainnet: 'https://eth.llamarpc.com',
-    sepolia: 'https://sepolia.gateway.tenderly.co',
-  },
-  bsc: {
-    mainnet: 'https://bsc-dataseed.binance.org',
-    testnet: 'https://data-seed-prebsc-1-s1.binance.org:8545',
-  },
-  polygon: {
-    mainnet: 'https://polygon-rpc.com',
-    testnet: 'https://rpc-mumbai.maticvigil.com',
-  },
-  arbitrum: {
-    mainnet: 'https://arb1.arbitrum.io/rpc',
-    testnet: 'https://sepolia-rollup.arbitrum.io/rpc',
-  },
-  optimism: {
-    mainnet: 'https://mainnet.optimism.io',
-    testnet: 'https://sepolia.optimism.io',
-  },
-  avalanche: {
-    mainnet: 'https://api.avax.network/ext/bc/C/rpc',
-    testnet: 'https://api.avax-test.network/ext/bc/C/rpc',
-  },
-  base: {
-    mainnet: 'https://mainnet.base.org',
-    testnet: 'https://sepolia.base.org',
-  },
-  zetachain: {
-    mainnet: 'https://zetachain-evm.blockpi.network/v1/rpc/public',
-    testnet: 'https://zetachain-athens-evm.blockpi.network/v1/rpc/public',
-  },
-  solana: {
-    mainnet: 'https://solana-mainnet.g.alchemy.com/v2/JNijexj8R_dQqva7UhBTBC0o5zQycchH',
-    devnet: 'https://api.devnet.solana.com',
-  },
-}
+export { RPC_URLS }
 
 /**
  * Mainnet Chain Configurations
@@ -171,9 +136,19 @@ export const CHAIN_CONFIGS: Record<string, ChainConfig> = {
     },
   },
   solana: {
-    chainId: 0, // Solana doesn't use EVM chain IDs
-    chainName: 'Solana',
+    chainId: 900, // Solana Mainnet (custom ID for internal use)
+    chainName: 'Solana Mainnet',
     rpcUrl: RPC_URLS.solana.mainnet,
+    nativeCurrency: {
+      name: 'Solana',
+      symbol: 'SOL',
+      decimals: 9,
+    },
+  },
+  'solana-devnet': {
+    chainId: 901, // Solana Devnet (custom ID for internal use)
+    chainName: 'Solana Devnet',
+    rpcUrl: RPC_URLS.solana.devnet,
     nativeCurrency: {
       name: 'Solana',
       symbol: 'SOL',
@@ -184,22 +159,50 @@ export const CHAIN_CONFIGS: Record<string, ChainConfig> = {
 
 /**
  * ZetaChain Gateway configuration
+ * Deprecated: Use zetachain-gateways.ts instead
+ * This is kept for backward compatibility
  */
-export const ZETACHAIN_GATEWAY = '0xF0a3F93Ed1B126142E61423F9546bf1323Ff82DF'
+export const ZETACHAIN_GATEWAY = '0x6c533f7fe93fae114d0954697069df33c9b74fd7' // ZetaChain Testnet Gateway
 
 /**
- * Gateway ABI (minimal for transaction building)
+ * ZetaChain Gateway ABI
+ * Used for cross-chain transfers through ZetaChain
+ * 
+ * Official Documentation: https://www.zetachain.com/docs/developers/chains/evm
+ * 
+ * RevertOptions tuple structure:
+ * (address revertAddress, bool callOnRevert, address abortAddress, bytes revertMessage, uint256 onRevertGasLimit)
  */
 export const GATEWAY_ABI = [
-  {
-    inputs: [
-      { name: 'destinationChainId', type: 'uint256' },
-      { name: 'destinationAddress', type: 'bytes' },
-      { name: 'destinationGasLimit', type: 'uint256' }
-    ],
-    name: 'sendZeta',
-    outputs: [],
-    stateMutability: 'payable',
-    type: 'function',
-  },
+  // Deposit native gas tokens to ZetaChain
+  'function deposit(address receiver, (address,bool,address,bytes,uint256) revertOptions) external payable',
+  
+  // Deposit ERC-20 tokens to ZetaChain
+  'function deposit(address receiver, uint256 amount, address asset, (address,bool,address,bytes,uint256) revertOptions) external',
+  
+  // Deposit native tokens and call a Universal App on ZetaChain
+  'function depositAndCall(address receiver, bytes payload, (address,bool,address,bytes,uint256) revertOptions) external payable',
+  
+  // Deposit ERC-20 and call a Universal App on ZetaChain
+  'function depositAndCall(address receiver, uint256 amount, address asset, bytes payload, (address,bool,address,bytes,uint256) revertOptions) external',
+  
+  // Call a Universal App on ZetaChain without depositing tokens
+  'function call(address receiver, bytes payload, (address,bool,address,bytes,uint256) revertOptions) external',
 ] as const
+
+/**
+ * Get chain configuration by chain name
+ * @param chainName Chain name (e.g., 'ethereum', 'bsc', 'ethereum-sepolia')
+ * @returns ChainConfig or undefined if not found
+ */
+export function getChainConfig(chainName: string): ChainConfig | undefined {
+  // Normalize chain name
+  const normalized = chainName.toLowerCase()
+  
+  // Handle special cases for testnet names
+  if (normalized === 'ethereum-sepolia') {
+    return CHAIN_CONFIGS['sepolia']
+  }
+  
+  return CHAIN_CONFIGS[normalized]
+}

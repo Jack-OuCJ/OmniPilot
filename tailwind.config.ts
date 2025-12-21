@@ -10,6 +10,7 @@ const config: Config = {
     extend: {
       animation: {
         'fly-in': 'flyIn 0.3s cubic-bezier(0.34, 1.56, 0.64, 1) forwards',
+        'spin-slow': 'spin 2s linear infinite',
       },
       keyframes: {
         flyIn: {
